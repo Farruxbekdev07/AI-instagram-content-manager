@@ -1,0 +1,39 @@
+import Link from "next/link";
+import { UserButton } from "@clerk/nextjs";
+import { resolveWorkspaceContext } from "@/server/workspace-context";
+
+const navigation = [
+  { href: "/dashboard", label: "Overview" },
+  { href: "/profile", label: "Creator profile" },
+  { href: "/ideas", label: "Ideas" },
+  { href: "/drafts", label: "Drafts" },
+  { href: "/settings", label: "Settings" },
+];
+
+export default async function WorkspaceLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const { workspace } = await resolveWorkspaceContext();
+
+  return (
+    <main className="min-h-screen md:flex">
+      <aside className="w-full border-b border-line bg-white p-5 md:fixed md:inset-y-0 md:w-64 md:border-b-0 md:border-r">
+        <Link href="/dashboard" className="mb-9 flex items-center gap-3 px-1">
+          <span className="grid h-10 w-10 place-items-center rounded-2xl bg-ink text-lg font-semibold text-white">s</span>
+          <span><span className="block font-semibold tracking-tight">studio<span className="text-brand">.</span></span><span className="block text-xs text-muted">{workspace.name}</span></span>
+        </Link>
+        <p className="mb-3 px-2 text-[10px] font-semibold uppercase tracking-[.16em] text-neutral-400">Workspace</p>
+        <nav aria-label="Workspace" className="grid grid-cols-2 gap-1 md:grid-cols-1">
+          {navigation.map(({ href, label }) => (
+            <Link key={href} href={href} className="rounded-xl px-3 py-2.5 text-sm text-neutral-600 transition hover:bg-neutral-100 hover:text-ink">{label}</Link>
+          ))}
+        </nav>
+        <div className="mt-10 hidden rounded-2xl bg-canvas p-4 md:block">
+          <p className="mb-2 text-sm font-semibold">Your AI workspace</p>
+          <p className="text-xs leading-5 text-muted">Build a content profile and organize ideas and drafts in one place.</p>
+        </div>
+        <div className="mt-8 hidden border-t border-line pt-5 text-xs text-muted md:block">M1 workspace · v0.1</div>
+      </aside>
+      <section className="w-full md:ml-64">{children}</section>
+      <div className="fixed right-5 top-5 z-10"><UserButton /></div>
+    </main>
+  );
+}

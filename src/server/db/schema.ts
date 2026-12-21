@@ -1,0 +1,236 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+export const workspaceRole = pgEnum("workspace_role", ["owner", "admin", "member"]);
+export const ideaStatus = pgEnum("idea_status", ["proposed", "saved", "dismissed", "converted"]);
+export const draftType = pgEnum("draft_type", ["caption", "carousel", "reel_script", "story"]);
+export const draftStatus = pgEnum("draft_status", ["draft", "ready", "archived"]);
+export const generationStatus = pgEnum("generation_status", ["queued", "running", "succeeded", "failed"]);
+
+export type CreatorGoals = string[];
+export type CreatorAudience = { description: string; painPoints: string[] };
+export type DraftBody = { text: string };
+
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () =>
+  timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date());
+
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    authSubject: text("auth_subject").notNull(),
+    email: text("email"),
+    name: text("name"),
+    avatarUrl: text("avatar_url"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [uniqueIndex("users_auth_subject_uq").on(table.authSubject)],
+);
+
+export const workspaces = pgTable(
+  "workspaces",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("workspaces_slug_uq").on(table.slug),
+    uniqueIndex("workspaces_id_id_uq").on(table.id),
+  ],
+);
+
+export const workspaceMembers = pgTable(
+  "workspace_members",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    role: workspaceRole("role").notNull().default("member"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.userId], name: "workspace_members_pk" }),
+    foreignKey({
+      columns: [table.workspaceId],
+      foreignColumns: [workspaces.id],
+      name: "workspace_members_workspace_fk",
+    }).onDelete("cascade"),
+    foreignKey({ columns: [table.userId], foreignColumns: [users.id], name: "workspace_members_user_fk" }).onDelete("cascade"),
+    index("workspace_members_user_idx").on(table.userId),
+  ],
+);
+
+export const creatorProfiles = pgTable(
+  "creator_profiles",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    niche: text("niche").notNull().default(""),
+    subNiches: jsonb("sub_niches").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    targetAudience: jsonb("target_audience").$type<CreatorAudience>().notNull().default(sql`'{"description":"","painPoints":[]}'::jsonb`),
+    goals: jsonb("goals").$type<CreatorGoals>().notNull().default(sql`'[]'::jsonb`),
+    language: text("language").notNull().default("English"),
+    tone: text("tone").notNull().default("Friendly"),
+    preferredFormats: jsonb("preferred_formats").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    constraints: jsonb("constraints").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("creator_profiles_workspace_uq").on(table.workspaceId),
+    uniqueIndex("creator_profiles_workspace_id_uq").on(table.workspaceId, table.id),
+    foreignKey({
+      columns: [table.workspaceId],
+      foreignColumns: [workspaces.id],
+      name: "creator_profiles_workspace_fk",
+    }).onDelete("cascade"),
+  ],
+);
+
+export const generationRuns = pgTable(
+  "generation_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    taskType: text("task_type").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    promptVersion: text("prompt_version").notNull(),
+    outputSchemaVersion: text("output_schema_version").notNull(),
+    status: generationStatus("status").notNull().default("queued"),
+    latencyMs: integer("latency_ms"),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    estimatedCost: text("estimated_cost"),
+    errorCategory: text("error_category"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("generation_runs_workspace_id_uq").on(table.workspaceId, table.id),
+    index("generation_runs_workspace_created_idx").on(table.workspaceId, table.createdAt),
+    foreignKey({ columns: [table.workspaceId], foreignColumns: [workspaces.id], name: "generation_runs_workspace_fk" }).onDelete("cascade"),
+    check("generation_runs_latency_nonnegative", sql`${table.latencyMs} is null or ${table.latencyMs} >= 0`),
+    check("generation_runs_tokens_nonnegative", sql`(${table.inputTokens} is null or ${table.inputTokens} >= 0) and (${table.outputTokens} is null or ${table.outputTokens} >= 0)`),
+  ],
+);
+
+export const contentIdeas = pgTable(
+  "content_ideas",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    creatorProfileId: uuid("creator_profile_id"),
+    generationRunId: uuid("generation_run_id"),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    targetAudience: text("target_audience").notNull().default(""),
+    contentFormat: text("content_format").notNull().default("post"),
+    hook: text("hook").notNull().default(""),
+    status: ideaStatus("status").notNull().default("proposed"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("content_ideas_workspace_id_uq").on(table.workspaceId, table.id),
+    index("content_ideas_workspace_created_idx").on(table.workspaceId, table.createdAt),
+    index("content_ideas_workspace_status_idx").on(table.workspaceId, table.status),
+    foreignKey({ columns: [table.workspaceId], foreignColumns: [workspaces.id], name: "content_ideas_workspace_fk" }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.workspaceId, table.creatorProfileId],
+      foreignColumns: [creatorProfiles.workspaceId, creatorProfiles.id],
+      name: "content_ideas_profile_tenant_fk",
+    }).onDelete("restrict"),
+    foreignKey({
+      columns: [table.workspaceId, table.generationRunId],
+      foreignColumns: [generationRuns.workspaceId, generationRuns.id],
+      name: "content_ideas_generation_tenant_fk",
+    }).onDelete("restrict"),
+  ],
+);
+
+export const contentDrafts = pgTable(
+  "content_drafts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    creatorProfileId: uuid("creator_profile_id").notNull(),
+    sourceIdeaId: uuid("source_idea_id"),
+    title: text("title").notNull(),
+    draftType: draftType("draft_type").notNull().default("caption"),
+    body: jsonb("body").$type<DraftBody>().notNull().default(sql`'{"text":""}'::jsonb`),
+    status: draftStatus("status").notNull().default("draft"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("content_drafts_workspace_id_uq").on(table.workspaceId, table.id),
+    index("content_drafts_workspace_created_idx").on(table.workspaceId, table.createdAt),
+    index("content_drafts_workspace_status_idx").on(table.workspaceId, table.status),
+    foreignKey({ columns: [table.workspaceId], foreignColumns: [workspaces.id], name: "content_drafts_workspace_fk" }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.workspaceId, table.creatorProfileId],
+      foreignColumns: [creatorProfiles.workspaceId, creatorProfiles.id],
+      name: "content_drafts_profile_tenant_fk",
+    }).onDelete("restrict"),
+    foreignKey({
+      columns: [table.workspaceId, table.sourceIdeaId],
+      foreignColumns: [contentIdeas.workspaceId, contentIdeas.id],
+      name: "content_drafts_source_idea_tenant_fk",
+    }).onDelete("restrict"),
+  ],
+);
+
+export const draftRevisions = pgTable(
+  "draft_revisions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    draftId: uuid("draft_id").notNull(),
+    revisionNumber: integer("revision_number").notNull(),
+    title: text("title").notNull(),
+    draftType: draftType("draft_type").notNull(),
+    body: jsonb("body").$type<DraftBody>().notNull(),
+    changeDescription: text("change_description").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("draft_revisions_workspace_id_uq").on(table.workspaceId, table.id),
+    uniqueIndex("draft_revisions_draft_number_uq").on(table.workspaceId, table.draftId, table.revisionNumber),
+    index("draft_revisions_draft_created_idx").on(table.workspaceId, table.draftId, table.createdAt),
+    foreignKey({ columns: [table.workspaceId], foreignColumns: [workspaces.id], name: "draft_revisions_workspace_fk" }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.workspaceId, table.draftId],
+      foreignColumns: [contentDrafts.workspaceId, contentDrafts.id],
+      name: "draft_revisions_draft_tenant_fk",
+    }).onDelete("cascade"),
+    check("draft_revisions_number_positive", sql`${table.revisionNumber} > 0`),
+  ],
+);
+
+export type User = typeof users.$inferSelect;
+export type Workspace = typeof workspaces.$inferSelect;
+export type CreatorProfile = typeof creatorProfiles.$inferSelect;
+export type ContentIdea = typeof contentIdeas.$inferSelect;
+export type ContentDraft = typeof contentDrafts.$inferSelect;
+export type DraftRevision = typeof draftRevisions.$inferSelect;

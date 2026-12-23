@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 vi.mock("server-only", () => ({}));
-import { generateJson, retryAfterDelayMs } from "@/server/ai/providers/gemini";
+import { boundedRetryAfterDelayMs, generateJson, retryAfterDelayMs } from "@/server/ai/providers/gemini";
 
 const schema = z.object({ title: z.string().min(1) });
 const response = (status: number, value: unknown, headers = new Headers()) => ({ ok: status >= 200 && status < 300, status, json: async () => value, headers }) as Response;
@@ -218,5 +218,13 @@ describe("Gemini provider adapter", () => {
     expect(retryAfterDelayMs("2", now)).toBe(2000);
     expect(retryAfterDelayMs("Tue, 22 Dec 2026 12:00:03 GMT", now)).toBe(3000);
     expect(retryAfterDelayMs("invalid", now)).toBeUndefined();
+  });
+
+  it("caps server-provided Retry-After delays to the maximum backoff", () => {
+    const now = Date.parse("2026-12-22T12:00:00.000Z");
+    expect(boundedRetryAfterDelayMs("2", now)).toBe(2000);
+    expect(boundedRetryAfterDelayMs("3600", now)).toBe(8000);
+    expect(boundedRetryAfterDelayMs("Tue, 22 Dec 2026 13:00:00 GMT", now)).toBe(8000);
+    expect(boundedRetryAfterDelayMs("invalid", now)).toBeUndefined();
   });
 });

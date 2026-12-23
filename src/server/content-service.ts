@@ -6,8 +6,6 @@ import type {
   CreatorAudience,
   DraftBody,
   DraftRevision,
-  draftType,
-  ideaStatus,
 } from "./db/schema";
 
 export type CreatorProfileInput = {
@@ -82,5 +80,5 @@ export class ContentService {
   deleteDraft(workspaceId: string, draftId: string) { return this.repository.deleteDraft(workspaceId, draftId); }
 }
 
-export type DraftType = (typeof draftType.enumValues)[number];
-export type IdeaStatus = (typeof ideaStatus.enumValues)[number];
+export type DraftType = DraftInput["draftType"];
+export type IdeaStatus = NonNullable<IdeaInput["status"]>;

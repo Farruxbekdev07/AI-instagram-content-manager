@@ -57,7 +57,7 @@ export async function POST(request: Request) {
     if (parsed.data.operation === "prepare") {
       const extension = accepted[parsed.data.contentType];
       const id = randomUUID();
-      const safeName = parsed.data.fileName.replace(/[\\u0000-\\u001f\\u007f]/g, "").slice(0, 180) || `video.${extension}`;
+      const safeName = parsed.data.fileName.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 180) || `video.${extension}`;
       const key = `workspaces/${workspace.id}/videos/${id}.${extension}`;
       const [asset] = await getDb().insert(videoAssets).values({ id, workspaceId: workspace.id, storageKey: key, originalFileName: safeName, contentType: parsed.data.contentType, sizeBytes: parsed.data.sizeBytes, status: "pending" }).returning({ id: videoAssets.id });
       return NextResponse.json({ assetId: asset.id, uploadUrl: createPresignedObjectUrl(storage, { key, method: "PUT", contentType: parsed.data.contentType, expiresSeconds: 600 }) });

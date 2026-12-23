@@ -41,8 +41,9 @@ export async function POST(request: Request) {
 
     // Claim each row conditionally. This prevents a concurrent completion
     // request from turning an expired pending upload into an uploaded asset.
+    let claimed = 0;
     for (const candidate of expired) {
-      await claimExpiredPendingVideoAsset(candidate.id, cutoff);
+      if (await claimExpiredPendingVideoAsset(candidate.id, cutoff)) claimed += 1;
     }
 
     const cleanupQueue = await listVideoAssetsAwaitingCleanup(batchSize);
@@ -77,10 +78,11 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({
-      claimed: expired.length,
+      claimed,
+      checked: cleanupQueue.length,
       deleted,
       failed,
-      remainingBatch: cleanupQueue.length,
+      queuedForRetry: cleanupQueue.length - deleted,
     });
   } catch {
     return NextResponse.json({ error: "Video cleanup failed; retry the job later." }, { status: 500 });

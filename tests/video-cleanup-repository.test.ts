@@ -28,7 +28,7 @@ describe("video cleanup repository state transitions", () => {
 
     await expect(claimExpiredPendingVideoAsset("asset-1", cutoff)).resolves.toEqual(claimedAsset);
     expect(updateValues).toEqual({ status: "failed", processingError: "expired_pending_upload_cleanup" });
-    expect(new PgDialect().sqlToQuery(condition as never).params).toEqual(["asset-1", "pending", cutoff]);
+    expect(new PgDialect().sqlToQuery(condition as never).params).toEqual(["asset-1", "pending", cutoff.toISOString()]);
   });
 
   it("deletes only assets already marked for expired-upload cleanup", async () => {

@@ -89,6 +89,7 @@ export async function POST(request: Request) {
         key,
         method: "PUT",
         contentType: parsed.data.contentType,
+        ifNoneMatch: true,
         expiresSeconds: 300,
       });
       const db = getDb();

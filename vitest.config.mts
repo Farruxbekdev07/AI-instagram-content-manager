@@ -5,6 +5,13 @@ import { fileURLToPath } from "node:url";
 const root = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
-  resolve: { alias: { "@": path.resolve(root, "src") } },
+  resolve: {
+    alias: {
+      "@": path.resolve(root, "src"),
+      // Next.js uses this marker to prevent server modules entering client
+      // bundles. In Vitest's Node environment it should be a harmless stub.
+      "server-only": path.resolve(root, "tests/mocks/server-only.ts"),
+    },
+  },
   test: { environment: "node", include: ["tests/**/*.test.ts"] },
 });

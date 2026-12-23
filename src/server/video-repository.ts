@@ -3,6 +3,8 @@ import { and, desc, eq, lt } from "drizzle-orm";
 import { getDb } from "./db/client";
 import { videoAssets } from "./db/schema";
 
+const cleanupMarker = "expired_pending_upload_cleanup";
+
 export function listVideoAssets(workspaceId: string) {
   return getDb().select().from(videoAssets).where(eq(videoAssets.workspaceId, workspaceId)).orderBy(desc(videoAssets.createdAt));
 }
@@ -37,13 +39,41 @@ export function listExpiredPendingVideoAssets(cutoff: Date, limit = 100) {
     .limit(limit);
 }
 
-export async function deleteExpiredPendingVideoAsset(assetId: string, cutoff: Date) {
-  const [deleted] = await getDb()
-    .delete(videoAssets)
+/**
+ * Atomically claims an expired pending asset for cleanup. Once claimed, the
+ * upload-completion endpoint can no longer promote it to uploaded.
+ */
+export async function claimExpiredPendingVideoAsset(assetId: string, cutoff: Date) {
+  const [asset] = await getDb()
+    .update(videoAssets)
+    .set({ status: "failed", processingError: cleanupMarker })
     .where(and(
       eq(videoAssets.id, assetId),
       eq(videoAssets.status, "pending"),
       lt(videoAssets.createdAt, cutoff),
+    ))
+    .returning({ id: videoAssets.id, storageKey: videoAssets.storageKey });
+  return asset ?? null;
+}
+
+/** Returns previously claimed assets whose object deletion needs retrying. */
+export function listVideoAssetsAwaitingCleanup(limit = 100) {
+  return getDb()
+    .select({ id: videoAssets.id, storageKey: videoAssets.storageKey })
+    .from(videoAssets)
+    .where(and(eq(videoAssets.status, "failed"), eq(videoAssets.processingError, cleanupMarker)))
+    .orderBy(videoAssets.createdAt)
+    .limit(limit);
+}
+
+/** Delete the row only after its storage object has been deleted (or was absent). */
+export async function deleteCleanedVideoAsset(assetId: string) {
+  const [deleted] = await getDb()
+    .delete(videoAssets)
+    .where(and(
+      eq(videoAssets.id, assetId),
+      eq(videoAssets.status, "failed"),
+      eq(videoAssets.processingError, cleanupMarker),
     ))
     .returning({ id: videoAssets.id });
   return Boolean(deleted);

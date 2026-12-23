@@ -24,7 +24,7 @@ export function VideoUploader() {
       if (!prepared.ok) throw new Error((await prepared.json()).error || "Could not prepare upload.");
       const { assetId, uploadUrl } = await prepared.json();
       setMessage("Uploading video…");
-      const uploaded = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": file.type }, body: file });
+      const uploaded = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": file.type, "if-none-match": "*" }, body: file });
       if (!uploaded.ok) throw new Error("Object storage rejected the upload. Check the bucket CORS configuration.");
       setMessage("Verifying uploaded file…");
       const completed = await fetch("/api/videos/upload", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ operation: "complete", assetId }) });

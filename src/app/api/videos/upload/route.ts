@@ -6,7 +6,7 @@ import { getDb } from "@/server/db/client";
 import { videoAssets } from "@/server/db/schema";
 import { findPendingVideoAsset, markVideoUploaded } from "@/server/video-repository";
 import { createPresignedObjectUrl, getObjectStorageConfig } from "@/server/video-storage";
-import { resolveWorkspaceContext } from "@/server/workspace-context";
+import { resolveApiWorkspaceContext } from "@/server/workspace-context";
 import { matchesVideoSignature, type SupportedVideoContentType } from "@/server/video-format";
 
 const maxBytes = 250 * 1024 * 1024;
@@ -57,7 +57,9 @@ async function readRequestBody(request: Request): Promise<unknown> {
 }
 
 export async function POST(request: Request) {
-  const { workspace } = await resolveWorkspaceContext();
+  const context = await resolveApiWorkspaceContext();
+  if (!context) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  const { workspace } = context;
 
   let body: unknown;
   try {

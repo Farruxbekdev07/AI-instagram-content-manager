@@ -4,7 +4,7 @@ export type SigningConfig = { endpoint: string; region: string; bucket: string; 
 const encode = (value: string) => encodeURIComponent(value).replace(/[!'()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
 const hmac = (key: Buffer | string, value: string) => createHmac("sha256", key).update(value).digest();
 
-export function createPresignedObjectUrl(config: SigningConfig, input: { key: string; method: "PUT" | "GET" | "HEAD"; contentType?: string; expiresSeconds?: number; now?: Date }): string {
+export function createPresignedObjectUrl(config: SigningConfig, input: { key: string; method: "PUT" | "GET" | "HEAD" | "DELETE"; contentType?: string; expiresSeconds?: number; now?: Date }): string {
   const endpoint = new URL(config.endpoint);
   const uri = `${endpoint.pathname.replace(/\/$/, "")}/${encode(config.bucket)}/${input.key.split("/").map(encode).join("/")}`;
   const url = new URL(endpoint.origin);

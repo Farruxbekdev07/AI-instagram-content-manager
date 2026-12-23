@@ -10,7 +10,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ass
   const parsed = z.string().uuid().safeParse(assetId);
   if (!parsed.success) return NextResponse.json({ error: "Video not found." }, { status: 404 });
   const [asset] = await findVideoAsset(workspace.id, parsed.data);
-  if (!asset || asset.status === "pending") return NextResponse.json({ error: "Video not found." }, { status: 404 });
+  if (!asset || (asset.status !== "uploaded" && asset.status !== "ready")) return NextResponse.json({ error: "Video not found." }, { status: 404 });
   try {
     const url = createPresignedObjectUrl(getObjectStorageConfig(), { key: asset.storageKey, method: "GET", expiresSeconds: 300 });
     return NextResponse.redirect(url);

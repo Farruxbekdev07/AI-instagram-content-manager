@@ -81,16 +81,17 @@ export async function POST(request: Request) {
   try {
     const storage = getObjectStorageConfig();
     if (parsed.data.operation === "prepare") {
-      const extension = accepted[parsed.data.contentType];
+      const prepare = parsed.data;
+      const extension = accepted[prepare.contentType];
       const id = randomUUID();
-      const safeName = parsed.data.fileName.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 180) || `video.${extension}`;
+      const safeName = prepare.fileName.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 180) || `video.${extension}`;
       const key = `workspaces/${workspace.id}/videos/${id}.${extension}`;
       // Sign before creating the database row so signing/configuration failures
       // cannot leave an orphaned pending asset behind.
       const uploadUrl = createPresignedObjectUrl(storage, {
         key,
         method: "PUT",
-        contentType: parsed.data.contentType,
+        contentType: prepare.contentType,
         ifNoneMatch: true,
         expiresSeconds: 300,
       });
@@ -113,8 +114,8 @@ export async function POST(request: Request) {
             workspaceId: workspace.id,
             storageKey: key,
             originalFileName: safeName,
-            contentType: parsed.data.contentType,
-            sizeBytes: parsed.data.sizeBytes,
+            contentType: prepare.contentType,
+            sizeBytes: prepare.sizeBytes,
             status: "pending",
           })
           .returning({ id: videoAssets.id });

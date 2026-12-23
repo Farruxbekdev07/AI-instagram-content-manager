@@ -8,6 +8,7 @@ import { createPresignedObjectUrl, getObjectStorageConfig } from "@/server/video
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 
 const maxBytes = 250 * 1024 * 1024;
+const maxRequestBytes = 8 * 1024;
 const accepted = { "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm" } as const;
 const requestSchema = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("prepare"), fileName: z.string().trim().min(1).max(180), contentType: z.enum(["video/mp4", "video/quicktime", "video/webm"]), sizeBytes: z.number().int().min(1).max(maxBytes) }),
@@ -16,9 +17,39 @@ const requestSchema = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("complete"), assetId: z.string().uuid() }),
 ]);
 
+async function readRequestBody(request: Request): Promise<unknown> {
+  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+    throw new Error("UNSUPPORTED_MEDIA_TYPE");
+  }
+  const declaredLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > maxRequestBytes) {
+    throw new Error("PAYLOAD_TOO_LARGE");
+  }
+  const body = await request.text();
+  if (new TextEncoder().encode(body).byteLength > maxRequestBytes) {
+    throw new Error("PAYLOAD_TOO_LARGE");
+  }
+  return JSON.parse(body);
+}
+
 export async function POST(request: Request) {
   const { workspace } = await resolveWorkspaceContext();
-  const parsed = requestSchema.safeParse(await request.json().catch(() => null));
+
+  let body: unknown;
+  try {
+    body = await readRequestBody(request);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message === "PAYLOAD_TOO_LARGE") {
+      return NextResponse.json({ error: "Upload request is too large." }, { status: 413 });
+    }
+    if (message === "UNSUPPORTED_MEDIA_TYPE") {
+      return NextResponse.json({ error: "Content-Type must be application/json." }, { status: 415 });
+    }
+    return NextResponse.json({ error: "Invalid JSON request." }, { status: 400 });
+  }
+
+  const parsed = requestSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Invalid video upload request." }, { status: 400 });
 
   try {
@@ -26,7 +57,7 @@ export async function POST(request: Request) {
     if (parsed.data.operation === "prepare") {
       const extension = accepted[parsed.data.contentType];
       const id = randomUUID();
-      const safeName = parsed.data.fileName.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 180) || `video.${extension}`;
+      const safeName = parsed.data.fileName.replace(/[\\u0000-\\u001f\\u007f]/g, "").slice(0, 180) || `video.${extension}`;
       const key = `workspaces/${workspace.id}/videos/${id}.${extension}`;
       const [asset] = await getDb().insert(videoAssets).values({ id, workspaceId: workspace.id, storageKey: key, originalFileName: safeName, contentType: parsed.data.contentType, sizeBytes: parsed.data.sizeBytes, status: "pending" }).returning({ id: videoAssets.id });
       return NextResponse.json({ assetId: asset.id, uploadUrl: createPresignedObjectUrl(storage, { key, method: "PUT", contentType: parsed.data.contentType, expiresSeconds: 600 }) });
@@ -36,9 +67,10 @@ export async function POST(request: Request) {
     if (!asset) return NextResponse.json({ error: "Upload was not found in this workspace." }, { status: 404 });
     const headUrl = createPresignedObjectUrl(storage, { key: asset.storageKey, method: "HEAD", expiresSeconds: 60 });
     const head = await fetch(headUrl, { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(10000) });
-    const sizeBytes = Number(head.headers.get("content-length"));
-    const contentType = head.headers.get("content-type")?.split(";")[0]?.toLowerCase();
-    if (!head.ok || !Number.isInteger(sizeBytes) || sizeBytes !== asset.sizeBytes || sizeBytes > maxBytes || contentType !== asset.contentType) {
+    const contentLength = head.headers.get("content-length");
+    const contentType = head.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+    const sizeBytes = contentLength === null ? Number.NaN : Number(contentLength);
+    if (!head.ok || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes !== asset.sizeBytes || sizeBytes > maxBytes || contentType !== asset.contentType) {
       return NextResponse.json({ error: "The uploaded file could not be verified." }, { status: 400 });
     }
     const updated = await markVideoUploaded({ workspaceId: workspace.id, assetId: asset.id, sizeBytes, contentType });

@@ -89,7 +89,7 @@ export async function POST(request: Request) {
         key,
         method: "PUT",
         contentType: parsed.data.contentType,
-        expiresSeconds: 600,
+        expiresSeconds: 300,
       });
       const db = getDb();
       const created = await db.transaction(async (tx) => {

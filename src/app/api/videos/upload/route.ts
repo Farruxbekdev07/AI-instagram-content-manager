@@ -7,6 +7,7 @@ import { videoAssets } from "@/server/db/schema";
 import { findPendingVideoAsset, markVideoUploaded } from "@/server/video-repository";
 import { createPresignedObjectUrl, getObjectStorageConfig } from "@/server/video-storage";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
+import { matchesVideoSignature } from "@/server/video-format";
 
 const maxBytes = 250 * 1024 * 1024;
 const maxRequestBytes = 8 * 1024;
@@ -135,6 +136,44 @@ export async function POST(request: Request) {
     if (!head.ok || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes !== asset.sizeBytes || sizeBytes > maxBytes || contentType !== asset.contentType) {
       return NextResponse.json({ error: "The uploaded file could not be verified." }, { status: 400 });
     }
+
+    // Verify the actual container signature. Never trust the browser's MIME
+    // type or filename as proof that the object is a video.
+    const signatureUrl = createPresignedObjectUrl(storage, {
+      key: asset.storageKey,
+      method: "GET",
+      expiresSeconds: 60,
+    });
+    const signatureResponse = await fetch(signatureUrl, {
+      method: "GET",
+      headers: { Range: "bytes=0-11" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!signatureResponse.ok || !signatureResponse.body) {
+      return NextResponse.json({ error: "The uploaded file signature could not be verified." }, { status: 400 });
+    }
+
+    const reader = signatureResponse.body.getReader();
+    const signature = new Uint8Array(12);
+    let signatureLength = 0;
+    try {
+      while (signatureLength < signature.byteLength) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const count = Math.min(value.byteLength, signature.byteLength - signatureLength);
+        signature.set(value.subarray(0, count), signatureLength);
+        signatureLength += count;
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    }
+
+    if (!matchesVideoSignature(signature.subarray(0, signatureLength), asset.contentType as keyof typeof accepted extends never ? never : "video/mp4" | "video/quicktime" | "video/webm")) {
+      return NextResponse.json({ error: "The uploaded file is not a valid supported video format." }, { status: 400 });
+    }
+
     const updated = await markVideoUploaded({ workspaceId: workspace.id, assetId: asset.id, sizeBytes, contentType });
     if (!updated) return NextResponse.json({ error: "Upload has already been completed." }, { status: 409 });
     return NextResponse.json({ assetId: updated.id, status: updated.status });

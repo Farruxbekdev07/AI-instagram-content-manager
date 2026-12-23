@@ -11,7 +11,9 @@ const maxBytes = 250 * 1024 * 1024;
 const accepted = { "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm" } as const;
 const requestSchema = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("prepare"), fileName: z.string().trim().min(1).max(180), contentType: z.enum(["video/mp4", "video/quicktime", "video/webm"]), sizeBytes: z.number().int().min(1).max(maxBytes) }),
-  z.object({ operation: z.literal("complete"), assetId: z.string().uuid(), durationSeconds: z.number().int().min(0).max(7200), width: z.number().int().min(1).max(16384), height: z.number().int().min(1).max(16384) }),
+  // Media metadata is deliberately not accepted from the browser. It remains
+  // null until a trusted server-side media probe is introduced.
+  z.object({ operation: z.literal("complete"), assetId: z.string().uuid() }),
 ]);
 
 export async function POST(request: Request) {
@@ -39,8 +41,7 @@ export async function POST(request: Request) {
     if (!head.ok || !Number.isInteger(sizeBytes) || sizeBytes !== asset.sizeBytes || sizeBytes > maxBytes || contentType !== asset.contentType) {
       return NextResponse.json({ error: "The uploaded file could not be verified." }, { status: 400 });
     }
-    const { durationSeconds, width, height } = parsed.data;
-    const updated = await markVideoUploaded({ workspaceId: workspace.id, assetId: asset.id, sizeBytes, contentType, durationSeconds, width, height });
+    const updated = await markVideoUploaded({ workspaceId: workspace.id, assetId: asset.id, sizeBytes, contentType });
     if (!updated) return NextResponse.json({ error: "Upload has already been completed." }, { status: 409 });
     return NextResponse.json({ assetId: updated.id, status: updated.status });
   } catch {

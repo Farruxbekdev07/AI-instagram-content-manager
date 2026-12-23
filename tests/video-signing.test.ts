@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { createPresignedObjectUrl } from "@/server/video-signing";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { findVideoAsset } from "@/server/video-repository";
+import { findVideoAsset, markVideoUploaded } from "@/server/video-repository";
 
-const database = vi.hoisted(() => ({ select: vi.fn() }));
+const database = vi.hoisted(() => ({ select: vi.fn(), update: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/db/client", () => ({ getDb: () => database }));
 
@@ -44,8 +44,48 @@ describe("S3-compatible object signatures", () => {
 
   it("scopes video asset lookup to both workspace and asset ID", async () => {
     let condition: unknown;
-    database.select.mockReturnValue({ from: () => ({ where: (value: unknown) => { condition = value; return { limit: async () => [] }; } }) });
+    database.select.mockReturnValue({ from: () => ({ where: (value: unknown) => { condition = value; return { limit: async () => []; } }) });
     await findVideoAsset("workspace-owned", "video-from-another-workspace");
     expect(new PgDialect().sqlToQuery(condition as never).params).toEqual(["workspace-owned", "video-from-another-workspace"]);
+  });
+
+  it("does not persist browser-supplied media metadata as verified metadata", async () => {
+    let values: Record<string, unknown> | undefined;
+    let condition: unknown;
+    const updatedAsset = { id: "video-1", status: "uploaded" };
+    database.update.mockReturnValue({
+      set: (nextValues: Record<string, unknown>) => {
+        values = nextValues;
+        return {
+          where: (nextCondition: unknown) => {
+            condition = nextCondition;
+            return { returning: async () => [updatedAsset] };
+          },
+        };
+      },
+    });
+
+    const result = await markVideoUploaded({
+      workspaceId: "workspace-owned",
+      assetId: "video-1",
+      sizeBytes: 1024,
+      contentType: "video/mp4",
+    });
+
+    expect(result).toEqual(updatedAsset);
+    expect(values).toMatchObject({
+      status: "uploaded",
+      durationSeconds: null,
+      width: null,
+      height: null,
+      sizeBytes: 1024,
+      contentType: "video/mp4",
+      metadata: {
+        metadataSource: "object-storage-head",
+        objectIntegrityVerified: true,
+        mediaMetadataStatus: "unverified",
+      },
+    });
+    expect(new PgDialect().sqlToQuery(condition as never).params).toEqual(["workspace-owned", "video-1", "pending"]);
   });
 });

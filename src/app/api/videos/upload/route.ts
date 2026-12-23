@@ -18,7 +18,7 @@ const requestSchema = z.discriminatedUnion("operation", [
 ]);
 
 async function readRequestBody(request: Request): Promise<unknown> {
-  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+  if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
     throw new Error("UNSUPPORTED_MEDIA_TYPE");
   }
   const declaredLength = Number(request.headers.get("content-length"));

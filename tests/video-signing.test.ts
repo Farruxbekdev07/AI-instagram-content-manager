@@ -21,6 +21,7 @@ describe("S3-compatible object signatures", () => {
       key: "workspaces/workspace-1/videos/video-1.mp4",
       method: "PUT",
       contentType: "video/mp4",
+      ifNoneMatch: true,
       expiresSeconds: 600,
       now: new Date("2026-12-22T10:00:00.000Z"),
     });
@@ -28,7 +29,7 @@ describe("S3-compatible object signatures", () => {
     expect(url.hostname).toBe("objects.example.test");
     expect(url.pathname).toBe("/creator-private/workspaces/workspace-1/videos/video-1.mp4");
     expect(url.searchParams.get("X-Amz-Expires")).toBe("600");
-    expect(url.searchParams.get("X-Amz-SignedHeaders")).toBe("content-type;host");
+    expect(url.searchParams.get("X-Amz-SignedHeaders")).toBe("content-type;host;if-none-match");
     expect(url.searchParams.get("X-Amz-Credential")).toContain("TESTACCESS/");
     expect(url.searchParams.has("X-Amz-Signature")).toBe(true);
     expect(value).not.toContain(config.secretAccessKey);

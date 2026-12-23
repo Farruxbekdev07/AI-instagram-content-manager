@@ -90,7 +90,16 @@ export async function saveGeneratedIdeaAction(formData: FormData): Promise<void>
   const { workspace } = await resolveWorkspaceContext();
   const { generationRunId, ...idea } = parsed.data;
   const db = getDb();
-  const [run] = await db.select({ id: generationRuns.id }).from(generationRuns).where(and(eq(generationRuns.workspaceId, workspace.id), eq(generationRuns.id, generationRunId))).limit(1);
+  const [run] = await db
+    .select({ id: generationRuns.id })
+    .from(generationRuns)
+    .where(and(
+      eq(generationRuns.workspaceId, workspace.id),
+      eq(generationRuns.id, generationRunId),
+      eq(generationRuns.taskType, "idea_generation"),
+      eq(generationRuns.status, "succeeded"),
+    ))
+    .limit(1);
   if (!run) return;
   await db.insert(contentIdeas).values({ workspaceId: workspace.id, generationRunId, ...idea });
   revalidatePath("/ideas");

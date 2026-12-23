@@ -25,11 +25,31 @@ async function readRequestBody(request: Request): Promise<unknown> {
   if (Number.isFinite(declaredLength) && declaredLength > maxRequestBytes) {
     throw new Error("PAYLOAD_TOO_LARGE");
   }
-  const body = await request.text();
-  if (new TextEncoder().encode(body).byteLength > maxRequestBytes) {
-    throw new Error("PAYLOAD_TOO_LARGE");
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxRequestBytes) {
+        await reader.cancel();
+        throw new Error("PAYLOAD_TOO_LARGE");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
   }
-  return JSON.parse(body);
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(bytes));
 }
 
 export async function POST(request: Request) {

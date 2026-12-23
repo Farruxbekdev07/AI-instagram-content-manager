@@ -5,6 +5,10 @@ const encode = (value: string) => encodeURIComponent(value).replace(/[!'()*]/g, 
 const hmac = (key: Buffer | string, value: string) => createHmac("sha256", key).update(value).digest();
 
 export function createPresignedObjectUrl(config: SigningConfig, input: { key: string; method: "PUT" | "GET" | "HEAD" | "DELETE"; contentType?: string; expiresSeconds?: number; now?: Date }): string {
+  const expiresSeconds = input.expiresSeconds ?? 600;
+  if (!Number.isInteger(expiresSeconds) || expiresSeconds < 1 || expiresSeconds > 604800) {
+    throw new Error("Presigned URL expiry must be an integer between 1 and 604800 seconds.");
+  }
   const endpoint = new URL(config.endpoint);
   const uri = `${endpoint.pathname.replace(/\/$/, "")}/${encode(config.bucket)}/${input.key.split("/").map(encode).join("/")}`;
   const url = new URL(endpoint.origin);
@@ -18,7 +22,7 @@ export function createPresignedObjectUrl(config: SigningConfig, input: { key: st
     "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
     "X-Amz-Credential": `${config.accessKeyId}/${scope}`,
     "X-Amz-Date": date,
-    "X-Amz-Expires": String(input.expiresSeconds ?? 600),
+    "X-Amz-Expires": String(expiresSeconds),
     "X-Amz-SignedHeaders": signedHeaders,
   };
   const query = Object.keys(params).sort().map((name) => `${encode(name)}=${encode(params[name])}`).join("&");

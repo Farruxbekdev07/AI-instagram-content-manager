@@ -133,7 +133,7 @@ export async function POST(request: Request) {
     const contentLength = head.headers.get("content-length");
     const contentType = head.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
     const sizeBytes = contentLength === null ? Number.NaN : Number(contentLength);
-    if (!head.ok || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes !== asset.sizeBytes || sizeBytes > maxBytes || contentType !== asset.contentType) {
+    if (!head.ok || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes !== asset.sizeBytes || sizeBytes > maxBytes || contentType !== asset.contentType || !(asset.contentType in accepted)) {
       return NextResponse.json({ error: "The uploaded file could not be verified." }, { status: 400 });
     }
 

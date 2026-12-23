@@ -72,6 +72,11 @@ export function retryAfterDelayMs(value: string | null, now = Date.now()): numbe
   return Number.isFinite(date) ? Math.max(0, date - now) : undefined;
 }
 
+export function boundedRetryAfterDelayMs(value: string | null, now = Date.now()): number | undefined {
+  const delayMs = retryAfterDelayMs(value, now);
+  return delayMs === undefined ? undefined : Math.min(delayMs, MAX_BACKOFF_MS);
+}
+
 function backoffDelayMs(retryNumber: number): number {
   const ceiling = Math.min(MAX_BACKOFF_MS, BASE_DELAY_MS * 2 ** (retryNumber - 1));
   return Math.round(ceiling * (0.5 + Math.random()));
@@ -114,7 +119,7 @@ async function generateWithModel<T>(input: { system: string; prompt: string; sch
         const diagnosticMessage = publicHttpMessage(response.status);
         const durationMs = Date.now() - attemptStartedAt;
         const event = retryable && attempt <= MAX_RETRIES ? "provider_retry" : "provider_http_error";
-        const retryAfterMs = retryAfterDelayMs(response.headers.get("retry-after"));
+        const retryAfterMs = boundedRetryAfterDelayMs(response.headers.get("retry-after"));
         logProviderAttempt({ correlationId: input.correlationId, modelId: input.model, providerRole: input.providerRole, attempt, httpStatus: response.status, geminiErrorStatus: providerStatus ?? null, sanitizedErrorMessage: diagnosticMessage, requestDurationMs: durationMs, outcome: "http_error" });
         logSafeDiagnostic({ event, correlationId: input.correlationId, modelId: input.model, providerRole: input.providerRole, attempt, durationMs, httpStatus: response.status, providerCode, providerStatus, providerRequestId, providerErrorMessage: diagnosticMessage, ...(event === "provider_retry" ? { retryAfterMs: retryAfterMs ?? backoffDelayMs(attempt) } : {}) });
         if (retryable && attempt <= MAX_RETRIES) {

@@ -18,31 +18,18 @@ export function VideoUploader() {
       return;
     }
     setPending(true);
-    setMessage("Reading video metadata…");
+    setMessage("Preparing upload…");
     try {
-      const metadata = await new Promise<{ durationSeconds: number; width: number; height: number }>((resolve, reject) => {
-        const video = document.createElement("video");
-        const url = URL.createObjectURL(file);
-        video.preload = "metadata";
-        video.onloadedmetadata = () => {
-          const result = { durationSeconds: Math.ceil(video.duration), width: video.videoWidth, height: video.videoHeight };
-          URL.revokeObjectURL(url);
-          if (!Number.isFinite(video.duration) || result.width < 1 || result.height < 1) reject(new Error("Could not read video metadata."));
-          else resolve(result);
-        };
-        video.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not read video metadata.")); };
-        video.src = url;
-      });
       const prepared = await fetch("/api/videos/upload", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ operation: "prepare", fileName: file.name, contentType: file.type, sizeBytes: file.size }) });
       if (!prepared.ok) throw new Error((await prepared.json()).error || "Could not prepare upload.");
       const { assetId, uploadUrl } = await prepared.json();
       setMessage("Uploading video…");
       const uploaded = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": file.type }, body: file });
       if (!uploaded.ok) throw new Error("Object storage rejected the upload. Check the bucket CORS configuration.");
-      setMessage("Verifying upload…");
-      const completed = await fetch("/api/videos/upload", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ operation: "complete", assetId, ...metadata }) });
+      setMessage("Verifying uploaded file…");
+      const completed = await fetch("/api/videos/upload", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ operation: "complete", assetId }) });
       if (!completed.ok) throw new Error((await completed.json()).error || "Could not verify the uploaded video.");
-      setMessage("Video uploaded and verified.");
+      setMessage("Video uploaded. Media details will be checked during processing.");
       router.refresh();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Video upload failed.");

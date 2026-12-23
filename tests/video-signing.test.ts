@@ -44,7 +44,14 @@ describe("S3-compatible object signatures", () => {
 
   it("scopes video asset lookup to both workspace and asset ID", async () => {
     let condition: unknown;
-    database.select.mockReturnValue({ from: () => ({ where: (value: unknown) => { condition = value; return { limit: async () => [] }; }) });
+    database.select.mockReturnValue({
+      from: () => ({
+        where: (value: unknown) => {
+          condition = value;
+          return { limit: async () => [] };
+        },
+      }),
+    });
     await findVideoAsset("workspace-owned", "video-from-another-workspace");
     expect(new PgDialect().sqlToQuery(condition as never).params).toEqual(["workspace-owned", "video-from-another-workspace"]);
   });

@@ -7,7 +7,7 @@ import { videoAssets } from "@/server/db/schema";
 import { findPendingVideoAsset, markVideoUploaded } from "@/server/video-repository";
 import { createPresignedObjectUrl, getObjectStorageConfig } from "@/server/video-storage";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
-import { matchesVideoSignature } from "@/server/video-format";
+import { matchesVideoSignature, type SupportedVideoContentType } from "@/server/video-format";
 
 const maxBytes = 250 * 1024 * 1024;
 const maxRequestBytes = 8 * 1024;
@@ -170,7 +170,7 @@ export async function POST(request: Request) {
       reader.releaseLock();
     }
 
-    if (!matchesVideoSignature(signature.subarray(0, signatureLength), asset.contentType as keyof typeof accepted extends never ? never : "video/mp4" | "video/quicktime" | "video/webm")) {
+    if (!matchesVideoSignature(signature.subarray(0, signatureLength), asset.contentType as SupportedVideoContentType)) {
       return NextResponse.json({ error: "The uploaded file is not a valid supported video format." }, { status: 400 });
     }
 

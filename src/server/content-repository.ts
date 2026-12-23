@@ -45,7 +45,7 @@ export class DrizzleContentRepository implements WorkspaceContentRepository {
     const profile = await this.getProfile(workspaceId);
     const [idea] = await this.db
       .insert(contentIdeas)
-      .values({ workspaceId, creatorProfileId: profile?.id ?? null, ...input })
+      .values({ workspaceId, creatorProfileId: profile?.id ?? null, ...input, angle: input.angle ?? "", outline: input.outline ?? [], callToAction: input.callToAction ?? "", rationale: input.rationale ?? "" })
       .returning();
     return idea;
   }

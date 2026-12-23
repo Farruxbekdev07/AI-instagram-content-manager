@@ -18,13 +18,16 @@
 **Exit:** code paths are implemented; verify sign-up and persistence against configured Clerk and Neon projects.
 
 ## M2 — AI creation loop
-- [ ] Provider interface and first Gemini adapter
-- [ ] Zod schemas for idea, caption, carousel, and Reel script
-- [ ] Idea generation endpoint and UI
-- [ ] Content generation endpoint and UI
-- [ ] Edit/save/duplicate/regenerate-section flows
-- [ ] Quotas, rate limits, retry handling, usage logging
+- [x] Provider interface and first Gemini adapter
+- [x] Zod schemas for ideas and content output
+- [x] Idea generation and workspace saving UI
+- [x] Content generation, edit, save, duplicate, and revision flows
+- [ ] Regenerate-section flow
+- [x] Workspace generation quota, bounded retries, and usage history
+- [x] Initial secure video upload and asset tracking
 **Exit:** user can reliably generate, edit, and save content.
+
+M2 code is implemented. Before using the AI and video paths, configure `GEMINI_API_KEY`/`AI_MODEL` and S3-compatible storage in `.env.local`, configure storage CORS for the app origin, and apply the new migration to the development database. No migration is run as part of this code change.
 
 ## M3 — Analytics
 - [ ] Meta developer app/API feasibility spike

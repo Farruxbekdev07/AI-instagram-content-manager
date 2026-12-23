@@ -3,6 +3,7 @@ export type FormActionState = {
   message?: string;
   fieldErrors?: Record<string, string[]>;
   redirectTo?: string;
+  data?: Record<string, unknown>;
 };
 
 export const idleActionState: FormActionState = { status: "idle" };

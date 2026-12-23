@@ -1,0 +1,51 @@
+import { describe, expect, it, vi } from "vitest";
+import { createPresignedObjectUrl } from "@/server/video-signing";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { findVideoAsset } from "@/server/video-repository";
+
+const database = vi.hoisted(() => ({ select: vi.fn() }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/server/db/client", () => ({ getDb: () => database }));
+
+const config = {
+  endpoint: "https://objects.example.test",
+  region: "auto",
+  bucket: "creator-private",
+  accessKeyId: "TESTACCESS",
+  secretAccessKey: "test-secret-never-in-url",
+};
+
+describe("S3-compatible object signatures", () => {
+  it("creates short-lived, content-type-bound upload URLs without including the secret key", () => {
+    const value = createPresignedObjectUrl(config, {
+      key: "workspaces/workspace-1/videos/video-1.mp4",
+      method: "PUT",
+      contentType: "video/mp4",
+      expiresSeconds: 600,
+      now: new Date("2026-12-22T10:00:00.000Z"),
+    });
+    const url = new URL(value);
+    expect(url.hostname).toBe("objects.example.test");
+    expect(url.pathname).toBe("/creator-private/workspaces/workspace-1/videos/video-1.mp4");
+    expect(url.searchParams.get("X-Amz-Expires")).toBe("600");
+    expect(url.searchParams.get("X-Amz-SignedHeaders")).toBe("content-type;host");
+    expect(url.searchParams.get("X-Amz-Credential")).toContain("TESTACCESS/");
+    expect(url.searchParams.has("X-Amz-Signature")).toBe(true);
+    expect(value).not.toContain(config.secretAccessKey);
+  });
+
+  it("creates signed object reads with a different signature from upload URLs", () => {
+    const common = { key: "workspaces/workspace-1/videos/video-1.mp4", expiresSeconds: 300, now: new Date("2026-12-22T10:00:00.000Z") };
+    const get = new URL(createPresignedObjectUrl(config, { ...common, method: "GET" }));
+    const head = new URL(createPresignedObjectUrl(config, { ...common, method: "HEAD" }));
+    expect(get.searchParams.get("X-Amz-Expires")).toBe("300");
+    expect(get.searchParams.get("X-Amz-Signature")).not.toBe(head.searchParams.get("X-Amz-Signature"));
+  });
+
+  it("scopes video asset lookup to both workspace and asset ID", async () => {
+    let condition: unknown;
+    database.select.mockReturnValue({ from: () => ({ where: (value: unknown) => { condition = value; return { limit: async () => [] }; } }) });
+    await findVideoAsset("workspace-owned", "video-from-another-workspace");
+    expect(new PgDialect().sqlToQuery(condition as never).params).toEqual(["workspace-owned", "video-from-another-workspace"]);
+  });
+});

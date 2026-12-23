@@ -19,6 +19,7 @@ export const ideaStatus = pgEnum("idea_status", ["proposed", "saved", "dismissed
 export const draftType = pgEnum("draft_type", ["caption", "carousel", "reel_script", "story"]);
 export const draftStatus = pgEnum("draft_status", ["draft", "ready", "archived"]);
 export const generationStatus = pgEnum("generation_status", ["queued", "running", "succeeded", "failed"]);
+export const videoAssetStatus = pgEnum("video_asset_status", ["pending", "uploaded", "processing", "ready", "failed"]);
 
 export type CreatorGoals = string[];
 export type CreatorAudience = { description: string; painPoints: string[] };
@@ -142,6 +143,10 @@ export const contentIdeas = pgTable(
     workspaceId: uuid("workspace_id").notNull(),
     creatorProfileId: uuid("creator_profile_id"),
     generationRunId: uuid("generation_run_id"),
+    angle: text("angle").notNull().default(""),
+    outline: jsonb("outline").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    callToAction: text("call_to_action").notNull().default(""),
+    rationale: text("rationale").notNull().default(""),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
     targetAudience: text("target_audience").notNull().default(""),
@@ -175,6 +180,7 @@ export const contentDrafts = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     workspaceId: uuid("workspace_id").notNull(),
     creatorProfileId: uuid("creator_profile_id").notNull(),
+    generationRunId: uuid("generation_run_id"),
     sourceIdeaId: uuid("source_idea_id"),
     title: text("title").notNull(),
     draftType: draftType("draft_type").notNull().default("caption"),
@@ -194,10 +200,43 @@ export const contentDrafts = pgTable(
       name: "content_drafts_profile_tenant_fk",
     }).onDelete("restrict"),
     foreignKey({
+      columns: [table.workspaceId, table.generationRunId],
+      foreignColumns: [generationRuns.workspaceId, generationRuns.id],
+      name: "content_drafts_generation_tenant_fk",
+    }).onDelete("restrict"),
+    foreignKey({
       columns: [table.workspaceId, table.sourceIdeaId],
       foreignColumns: [contentIdeas.workspaceId, contentIdeas.id],
       name: "content_drafts_source_idea_tenant_fk",
     }).onDelete("restrict"),
+  ],
+);
+
+export const videoAssets = pgTable(
+  "video_assets",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    storageKey: text("storage_key").notNull(),
+    originalFileName: text("original_file_name").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    durationSeconds: integer("duration_seconds"),
+    width: integer("width"),
+    height: integer("height"),
+    status: videoAssetStatus("status").notNull().default("pending"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    processingError: text("processing_error"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("video_assets_workspace_id_uq").on(table.workspaceId, table.id),
+    uniqueIndex("video_assets_storage_key_uq").on(table.storageKey),
+    index("video_assets_workspace_created_idx").on(table.workspaceId, table.createdAt),
+    foreignKey({ columns: [table.workspaceId], foreignColumns: [workspaces.id], name: "video_assets_workspace_fk" }).onDelete("cascade"),
+    check("video_assets_size_positive", sql`${table.sizeBytes} > 0`),
+    check("video_assets_metadata_nonnegative", sql`(${table.durationSeconds} is null or ${table.durationSeconds} >= 0) and (${table.width} is null or ${table.width} > 0) and (${table.height} is null or ${table.height} > 0)`),
   ],
 );
 

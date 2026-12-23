@@ -18,7 +18,7 @@ npm run dev
 ```
 Open http://localhost:3000.
 
-### M1 provider setup
+### Provider setup
 
 The foundation uses Clerk for authentication and Neon PostgreSQL for application data. Configure these values in `.env.local` before trying sign-in or database-backed pages:
 
@@ -26,8 +26,12 @@ The foundation uses Clerk for authentication and Neon PostgreSQL for application
 - `DATABASE_URL`: Neon pooled connection string for runtime queries.
 - `DATABASE_URL_MIGRATION`: Neon direct/unpooled connection string for schema changes. If omitted, migrations fall back to `DATABASE_URL`.
 
-Apply the initial schema after configuring the database with `npm run db:migrate`.
+After verifying the target is the development Neon branch, apply pending schema changes with `npm run db:migrate`. This M2 change adds `drizzle/0001_rainy_magneto.sql`; it has not been applied to any database.
+
+For server-side AI generation, set `GEMINI_API_KEY` and optionally `AI_MODEL` (defaults to `gemini-3.8-flash`). Generation is limited to 20 requests per workspace per rolling 24 hours. The key must remain server-side and must not use a `NEXT_PUBLIC_` prefix.
+
+For video uploads, configure `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY` for a private S3-compatible bucket. Set bucket CORS to allow the app origin and browser `PUT` requests with the `Content-Type` header. The app creates ten-minute signed upload URLs, verifies uploaded object metadata server-side, and serves downloads through five-minute workspace-authorized URLs. Video duration and dimensions are read by the browser and stored as client-reported metadata; a server-side media worker is not included yet.
 
 Useful checks are `npm run typecheck`, `npm run lint`, `npm test`, `npm run db:check`, and `npm run build`. `.env.example` contains placeholders only. Never commit `.env.local` or provider credentials.
 
-M1 provides authenticated workspace provisioning, creator profile editing, saved idea CRUD, draft CRUD, and immutable draft revisions. AI generation, media uploads, Instagram integration, analytics, and background jobs remain later milestones. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md), and [docs/ROADMAP.md](docs/ROADMAP.md).
+M1 provides authenticated workspace provisioning, creator profile editing, saved idea CRUD, draft CRUD, and immutable draft revisions. M2 adds Gemini-backed idea/content generation, generation history, and a secure video asset upload foundation. Instagram integration, analytics, and asynchronous media processing remain later milestones. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md), and [docs/ROADMAP.md](docs/ROADMAP.md).

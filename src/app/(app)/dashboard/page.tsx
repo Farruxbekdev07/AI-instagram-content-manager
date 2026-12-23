@@ -45,8 +45,8 @@ export default async function DashboardPage() {
         </section>
         <section className="rounded-2xl border border-line bg-white p-6 shadow-panel">
           <h2 className="font-semibold">Your content library</h2>
-          <p className="mt-1 text-sm text-muted">Organize ideas and drafts manually. AI generation and Instagram analytics are not part of this milestone.</p>
-          <div className="mt-6 flex flex-wrap gap-4"><Link href="/ideas" className="text-sm font-semibold text-brand">Manage ideas <ArrowUpRight size={15} className="inline" /></Link><Link href="/drafts" className="text-sm font-semibold text-brand">Manage drafts <ArrowUpRight size={15} className="inline" /></Link></div>
+          <p className="mt-1 text-sm text-muted">Generate ideas and editable content, then keep versions and media together in your workspace.</p>
+          <div className="mt-6 flex flex-wrap gap-4"><Link href="/ideas" className="text-sm font-semibold text-brand">Manage ideas <ArrowUpRight size={15} className="inline" /></Link><Link href="/drafts" className="text-sm font-semibold text-brand">Manage drafts <ArrowUpRight size={15} className="inline" /></Link><Link href="/videos" className="text-sm font-semibold text-brand">Video library <ArrowUpRight size={15} className="inline" /></Link></div>
         </section>
       </div>
     </div>

@@ -11,8 +11,12 @@ export async function resolveWorkspaceContext() {
   const clerkUser = await currentUser();
   if (!clerkUser || clerkUser.id !== session.userId) redirect("/sign-in");
 
-  const primaryEmail = clerkUser.emailAddresses.find((item) => item.id === clerkUser.primaryEmailAddressId)?.emailAddress ?? null;
-  const name = [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(" ") || null;
+  const primaryEmail =
+    clerkUser.emailAddresses.find(
+      (item) => item.id === clerkUser.primaryEmailAddressId,
+    )?.emailAddress ?? null;
+  const name =
+    [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(" ") || null;
 
   return provisionWorkspace(new DrizzleProvisioningRepository(getDb()), {
     authSubject: clerkUser.id,

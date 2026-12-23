@@ -11,7 +11,14 @@ Use UUID primary keys, UTC timestamps, and workspace ownership. The M1 source of
 - **content_drafts:** workspace/profile, optional source idea, title, type, JSONB body, status, timestamps
 - **draft_revisions:** workspace/draft, monotonic revision number, complete title/type/body snapshot, change description, timestamp
 - **generation_runs:** workspace, task/provider/model and prompt/schema versions, status, token/latency/cost fields and metadata (foundation for later generation)
+- **video_assets:** workspace, private object key, safe filename/content metadata, upload/processing status, duration/dimensions, and timestamps
 - Social accounts, metric snapshots, and strategy recommendations are planned for later milestones and are not present in M1.
+
+## M2 additions
+- Ideas store angle, outline, call to action, rationale, and optional generation run.
+- Drafts can reference the generation run that seeded them.
+- `video_assets` belongs to one workspace and has a unique storage key. Status begins at `pending`, then advances to `uploaded`; `processing`, `ready`, and `failed` are reserved for a future worker.
+- Apply `drizzle/0001_rainy_magneto.sql` to the development database before using M2 generation or video pages.
 
 ## Data rules
 Scope all content repository operations to `workspace_id`; composite tenant-aware foreign keys prevent cross-workspace profile, idea, generation, and draft references. Draft edits append revisions and restoration creates a new revision. Provider token storage and retention rules must be designed before social integration. Workspace-owned tables have workspace-oriented indexes.

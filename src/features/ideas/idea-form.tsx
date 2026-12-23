@@ -21,6 +21,11 @@ export function IdeaForm({ idea, compact = false }: { idea?: ContentIdea; compac
       </div>
       <label className="block text-sm font-medium">Audience<textarea className={`${inputClass} min-h-16`} name="targetAudience" maxLength={300} defaultValue={idea?.targetAudience ?? ""} placeholder="Who is this for?" /></label>
       <label className="block text-sm font-medium">Hook<textarea className={`${inputClass} min-h-16`} name="hook" maxLength={500} defaultValue={idea?.hook ?? ""} placeholder="Opening line or angle" /></label>
+      <input type="hidden" name="generationRunId" value={idea?.generationRunId ?? ""} />
+      <label className="block text-sm font-medium">Angle<input className={inputClass} name="angle" maxLength={500} defaultValue={idea?.angle ?? ""} /></label>
+      <label className="block text-sm font-medium">Outline<textarea className={`${inputClass} min-h-24`} name="outline" defaultValue={idea?.outline.join("\n") ?? ""} placeholder="One step per line" /></label>
+      <label className="block text-sm font-medium">Call to action<input className={inputClass} name="callToAction" maxLength={300} defaultValue={idea?.callToAction ?? ""} /></label>
+      <label className="block text-sm font-medium">Why it may resonate<textarea className={`${inputClass} min-h-16`} name="rationale" maxLength={800} defaultValue={idea?.rationale ?? ""} /></label>
       <label className="block text-sm font-medium">Description<textarea className={`${inputClass} min-h-24`} name="description" maxLength={4000} defaultValue={idea?.description ?? ""} placeholder="What would this piece of content cover?" /></label>
       {state.message && <p role="status" className={`text-sm ${state.status === "error" ? "text-red-600" : "text-emerald-700"}`}>{state.message}</p>}
       <button disabled={pending} className="rounded-xl bg-ink px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60">{pending ? "Saving…" : idea ? "Save changes" : "Save idea"}</button>

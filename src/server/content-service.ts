@@ -27,6 +27,11 @@ export type IdeaInput = {
   targetAudience: string;
   contentFormat: string;
   hook: string;
+  angle?: string;
+  outline?: string[];
+  callToAction?: string;
+  rationale?: string;
+  generationRunId?: string | null;
   status?: "proposed" | "saved" | "dismissed" | "converted";
 };
 
@@ -35,6 +40,7 @@ export type DraftInput = {
   draftType: "caption" | "carousel" | "reel_script" | "story";
   body: DraftBody;
   sourceIdeaId: string | null;
+  generationRunId?: string | null;
   status?: "draft" | "ready" | "archived";
 };
 

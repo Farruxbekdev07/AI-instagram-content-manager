@@ -7,6 +7,8 @@ const navigation = [
   { href: "/profile", label: "Creator profile" },
   { href: "/ideas", label: "Ideas" },
   { href: "/drafts", label: "Drafts" },
+  { href: "/history", label: "Generation history" },
+  { href: "/videos", label: "Video library" },
   { href: "/settings", label: "Settings" },
 ];
 

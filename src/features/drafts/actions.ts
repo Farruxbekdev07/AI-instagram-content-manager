@@ -1,5 +1,6 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -7,6 +8,10 @@ import { fieldErrorsFromZod, idleActionState, type FormActionState } from "@/fea
 import { DrizzleContentRepository } from "@/server/content-repository";
 import { getDb } from "@/server/db/client";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
+import { creatorProfiles, contentIdeas } from "@/server/db/schema";
+import { eq, and } from "drizzle-orm";
+import { AiDuplicateRequestError, AiQuotaError, generateContent, type ContentFormat } from "@/server/ai/content-generator";
+import { AiProviderError } from "@/server/ai/providers/gemini";
 
 const draftSchema = z.object({
   id: z.union([z.literal(""), z.string().uuid()]).optional(),
@@ -14,6 +19,7 @@ const draftSchema = z.object({
   draftType: z.enum(["caption", "carousel", "reel_script", "story"]),
   text: z.string().trim().max(20000, "Keep draft text under 20,000 characters."),
   sourceIdeaId: z.union([z.literal(""), z.string().uuid()]).optional(),
+  generationRunId: z.union([z.literal(""), z.string().uuid()]).optional(),
   status: z.enum(["draft", "ready", "archived"]),
 });
 
@@ -21,8 +27,8 @@ export async function saveDraftAction(_previous: FormActionState, formData: Form
   const parsed = draftSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) return { status: "error", message: "Review the highlighted fields.", fieldErrors: fieldErrorsFromZod(parsed.error) };
 
-  const { id = "", text, sourceIdeaId = "", ...rest } = parsed.data;
-  const input = { ...rest, body: { text }, sourceIdeaId: sourceIdeaId || null };
+  const { id = "", text, sourceIdeaId = "", generationRunId = "", ...rest } = parsed.data;
+  const input = { ...rest, body: { text }, sourceIdeaId: sourceIdeaId || null, generationRunId: generationRunId || null };
   const { workspace } = await resolveWorkspaceContext();
 
   try {
@@ -37,6 +43,46 @@ export async function saveDraftAction(_previous: FormActionState, formData: Form
     return { ...idleActionState, status: "success", message: "Draft saved.", redirectTo: `/drafts/${draft.id}` };
   } catch {
     return { status: "error", message: "We couldn't save this draft. Try again." };
+  }
+}
+
+const contentGenerationSchema = z.object({
+  topic: z.string().trim().min(2).max(500), format: z.enum(["caption", "carousel", "reel_script", "story"]),
+  language: z.enum(["en", "ru", "uz"]), sourceIdeaId: z.union([z.literal(""), z.string().uuid()]), requestKey: z.string().uuid(),
+});
+
+export async function generateContentAction(_previous: FormActionState, formData: FormData): Promise<FormActionState> {
+  const parsed = contentGenerationSchema.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) return { status: "error", message: "Choose a topic, format, and language." };
+  const { workspace } = await resolveWorkspaceContext();
+  const correlationId = randomUUID();
+  try {
+    const db = getDb();
+    const [profile] = await db.select().from(creatorProfiles).where(eq(creatorProfiles.workspaceId, workspace.id)).limit(1);
+    let sourceIdea;
+    if (parsed.data.sourceIdeaId) {
+      const [idea] = await db.select().from(contentIdeas).where(and(eq(contentIdeas.workspaceId, workspace.id), eq(contentIdeas.id, parsed.data.sourceIdeaId))).limit(1);
+      if (!idea) return { status: "error", message: "That idea is not available in this workspace." };
+      sourceIdea = idea;
+    }
+    const result = await generateContent({
+      workspaceId: workspace.id,
+      profile: profile ?? { niche: "", targetAudience: { description: "", painPoints: [] }, goals: [], language: "English", tone: "Friendly", preferredFormats: [], constraints: [] },
+      format: parsed.data.format as ContentFormat,
+      topic: parsed.data.topic,
+      language: parsed.data.language,
+      requestKey: parsed.data.requestKey,
+      sourceIdea,
+      correlationId,
+    });
+    return { status: "success", message: "Content generated. Edit it below before saving.", data: { text: result.text, runId: result.runId, format: parsed.data.format, sourceIdeaId: parsed.data.sourceIdeaId } };
+  } catch (error) {
+    if (error instanceof AiQuotaError) return { status: "error", message: "Your workspace reached its daily AI limit. Try again later." };
+    if (error instanceof AiDuplicateRequestError) return { status: "error", message: "This request was already submitted. Start a new generation if you still need content." };
+    if (error instanceof AiProviderError) {
+      console.error("[ai-generation]", JSON.stringify({ event: "content_action_failed", correlationId: error.correlationId, stage: error.stage, modelId: error.modelId, providerRole: error.providerRole, attempt: error.attempt, durationMs: error.durationMs, httpStatus: error.httpStatus, providerCode: error.providerCode, providerStatus: error.providerStatus, sanitizedErrorMessage: error.message }));
+    }
+    return { status: "error", message: "Content generation failed. Check the AI provider configuration and try again." };
   }
 }
 

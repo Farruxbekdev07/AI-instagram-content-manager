@@ -9,7 +9,7 @@ const clerk = vi.hoisted(() => ({
 vi.mock("@clerk/nextjs/server", () => ({ auth: clerk.auth, currentUser: clerk.currentUser }));
 vi.mock("next/navigation", () => ({ redirect: clerk.redirect }));
 
-import { resolveWorkspaceContext } from "@/server/workspace-context";
+import { resolveApiWorkspaceContext, resolveWorkspaceContext } from "@/server/workspace-context";
 
 describe("workspace authentication boundary", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -29,4 +29,20 @@ describe("workspace authentication boundary", () => {
     await expect(resolveWorkspaceContext()).rejects.toThrow("redirect:/sign-in");
     expect(clerk.redirect).toHaveBeenCalledWith("/sign-in");
   });
+  it("returns null instead of redirecting unauthenticated API requests", async () => {
+    clerk.auth.mockResolvedValue({ userId: null });
+
+    await expect(resolveApiWorkspaceContext()).resolves.toBeNull();
+    expect(clerk.redirect).not.toHaveBeenCalled();
+    expect(clerk.currentUser).not.toHaveBeenCalled();
+  });
+
+  it("returns null for an API request whose Clerk profile does not match the session", async () => {
+    clerk.auth.mockResolvedValue({ userId: "user_session" });
+    clerk.currentUser.mockResolvedValue({ id: "different_user" });
+
+    await expect(resolveApiWorkspaceContext()).resolves.toBeNull();
+    expect(clerk.redirect).not.toHaveBeenCalled();
+  });
+
 });

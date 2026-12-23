@@ -1,3 +1,4 @@
+import "server-only";
 import postgres from "postgres";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "./schema";
@@ -19,6 +20,9 @@ export function getDb(): Database {
     prepare: false,
   });
 
-  if (process.env.NODE_ENV !== "production") cache.__aiInstagramSql = client;
+  // Reuse one client per server runtime in every environment. Creating a new
+  // pool on each getDb() call can leak connections and exhaust the DB limit.
+  cache.__aiInstagramSql = client;
+
   return drizzle(client, { schema });
 }

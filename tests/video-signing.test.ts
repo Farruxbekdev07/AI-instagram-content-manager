@@ -22,14 +22,23 @@ describe("S3-compatible object signatures", () => {
       method: "PUT",
       contentType: "video/mp4",
       ifNoneMatch: true,
-      expiresSeconds: 600,
+      expiresSeconds: 300,
       now: new Date("2026-12-22T10:00:00.000Z"),
     });
     const url = new URL(value);
     expect(url.hostname).toBe("objects.example.test");
     expect(url.pathname).toBe("/creator-private/workspaces/workspace-1/videos/video-1.mp4");
-    expect(url.searchParams.get("X-Amz-Expires")).toBe("600");
+    expect(url.searchParams.get("X-Amz-Expires")).toBe("300");
     expect(url.searchParams.get("X-Amz-SignedHeaders")).toBe("content-type;host;if-none-match");
+    const withoutConditionalHeader = new URL(createPresignedObjectUrl(config, {
+      key: "workspaces/workspace-1/videos/video-1.mp4",
+      method: "PUT",
+      contentType: "video/mp4",
+      expiresSeconds: 300,
+      now: new Date("2026-12-22T10:00:00.000Z"),
+    }));
+    expect(withoutConditionalHeader.searchParams.get("X-Amz-SignedHeaders")).toBe("content-type;host");
+    expect(withoutConditionalHeader.searchParams.get("X-Amz-Signature")).not.toBe(url.searchParams.get("X-Amz-Signature"));
     expect(url.searchParams.get("X-Amz-Credential")).toContain("TESTACCESS/");
     expect(url.searchParams.has("X-Amz-Signature")).toBe(true);
     expect(value).not.toContain(config.secretAccessKey);

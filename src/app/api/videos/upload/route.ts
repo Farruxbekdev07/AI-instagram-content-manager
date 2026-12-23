@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { and, count, eq, gte, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/server/db/client";
@@ -9,6 +10,8 @@ import { resolveWorkspaceContext } from "@/server/workspace-context";
 
 const maxBytes = 250 * 1024 * 1024;
 const maxRequestBytes = 8 * 1024;
+const uploadWindowMs = 10 * 60 * 1000;
+const maxUploadsPerWindow = 10;
 const accepted = { "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm" } as const;
 const requestSchema = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("prepare"), fileName: z.string().trim().min(1).max(180), contentType: z.enum(["video/mp4", "video/quicktime", "video/webm"]), sizeBytes: z.number().int().min(1).max(maxBytes) }),
@@ -87,19 +90,39 @@ export async function POST(request: Request) {
         contentType: parsed.data.contentType,
         expiresSeconds: 600,
       });
-      const [asset] = await getDb()
-        .insert(videoAssets)
-        .values({
-          id,
-          workspaceId: workspace.id,
-          storageKey: key,
-          originalFileName: safeName,
-          contentType: parsed.data.contentType,
-          sizeBytes: parsed.data.sizeBytes,
-          status: "pending",
-        })
-        .returning({ id: videoAssets.id });
-      return NextResponse.json({ assetId: asset.id, uploadUrl });
+      const db = getDb();
+      const created = await db.transaction(async (tx) => {
+        // A transaction-scoped advisory lock makes the rolling quota atomic
+        // across concurrent serverless requests for the same workspace.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${workspace.id}))`);
+        const windowStart = new Date(Date.now() - uploadWindowMs);
+        const [usage] = await tx
+          .select({ total: count() })
+          .from(videoAssets)
+          .where(and(eq(videoAssets.workspaceId, workspace.id), gte(videoAssets.createdAt, windowStart)));
+        if (usage.total >= maxUploadsPerWindow) return null;
+
+        const [asset] = await tx
+          .insert(videoAssets)
+          .values({
+            id,
+            workspaceId: workspace.id,
+            storageKey: key,
+            originalFileName: safeName,
+            contentType: parsed.data.contentType,
+            sizeBytes: parsed.data.sizeBytes,
+            status: "pending",
+          })
+          .returning({ id: videoAssets.id });
+        return asset;
+      });
+      if (!created) {
+        return NextResponse.json(
+          { error: "Upload limit reached. Try again in a few minutes." },
+          { status: 429, headers: { "Retry-After": String(Math.ceil(uploadWindowMs / 1000)) } },
+        );
+      }
+      return NextResponse.json({ assetId: created.id, uploadUrl });
     }
 
     const [asset] = await findPendingVideoAsset(workspace.id, parsed.data.assetId);

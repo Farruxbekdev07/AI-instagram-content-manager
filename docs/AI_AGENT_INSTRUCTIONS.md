@@ -3,11 +3,14 @@
 Read this file and relevant product docs before changing architecture.
 
 ## Product constraints
-- The product plan includes idea generation, content generation, analytics, and next-content strategy.
-- Content creation must work without Instagram connection.
+- The product is AI Creator Infrastructure; see PRODUCT_VISION.md. Instagram content is the first area, not the only one.
+- One account, catalog, library, and prepaid UZS wallet; no mandatory subscription.
+- Services are independent mini-apps; providers are adapters registered by capability.
+- Long-running generation uses durable background jobs, never a request.
+- Content creation must work without an Instagram connection.
 - Analytics uses official permitted Meta data only; never scrape or invent metrics.
-- Initial validation users are creators/small creator-led brands; educational/how-to is a test niche, not a permanent restriction. Support faceless and on-camera creators.
-- Reel scripts/storyboards are in MVP. Actual video rendering is later third-party integration; do not build/train a video model.
+- Do not train or build a video model.
+- Do not describe planned features as existing ones.
 
 ## Engineering rules
 - TypeScript strict mode.

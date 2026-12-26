@@ -1,4 +1,4 @@
-# Proposed database schema
+# Database schema
 
 Use UUID primary keys, UTC timestamps, and workspace ownership. The M1 source of truth is `src/server/db/schema.ts`; the initial SQL migration is `drizzle/0000_bored_senator_kelly.sql`.
 
@@ -19,6 +19,10 @@ Use UUID primary keys, UTC timestamps, and workspace ownership. The M1 source of
 - Drafts can reference the generation run that seeded them.
 - `video_assets` belongs to one workspace and has a unique storage key. Status begins at `pending`, then advances to `uploaded`; `processing`, `ready`, and `failed` are reserved for a future worker.
 - Apply `drizzle/0001_rainy_magneto.sql` to the development database before using M2 generation or video pages.
+
+`video_assets` rows being removed have `status = failed` and `processing_error` set to `user_requested_deletion` or `expired_pending_upload_cleanup`; no migration was needed for deletion.
+
+Wallet, ledger, payment, catalog, provider, and job tables do not exist yet.
 
 ## Data rules
 Scope all content repository operations to `workspace_id`; composite tenant-aware foreign keys prevent cross-workspace profile, idea, generation, and draft references. Draft edits append revisions and restoration creates a new revision. Provider token storage and retention rules must be designed before social integration. Workspace-owned tables have workspace-oriented indexes.

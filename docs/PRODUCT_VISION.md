@@ -1,27 +1,28 @@
 # Product vision
 
 ## Vision
-An AI operating workspace that helps Instagram creators move from audience insight to a consistent, measurable content system.
+AI Creator Infrastructure: a unified, national-first AI platform where people in Uzbekistan and Central Asia create content with one account, one library, and one wallet.
 
-## Problem
-Creators use separate tools for ideation, writing, short-form video planning, and performance review. The workflow is fragmented and deciding what to publish can take as long as creating it.
+The repository keeps its original name, `AI-instagram-content-manager`; Instagram content is the first area covered, not the limit of the product.
 
-## Initial target-user hypothesis
-Solo creators and small creator-led brands without a dedicated content strategist. Validate educational/how-to creators first, while supporting both faceless and on-camera workflows. Treat this niche as a test cohort, not a permanent restriction.
+## Target users
+Creators, influencers, faceless video creators, SMM freelancers, agencies, and small businesses.
 
-## Value proposition
-- Reduce time from topic to usable draft.
-- Generate ideas based on niche, audience, tone, and goals.
-- Translate available performance data into understandable actions.
-- Keep planning, drafts, and learning in one workspace.
+## Product decisions
+- One account, dashboard, service catalog, project library, and wallet.
+- Every AI service is an independent mini-app listed in one catalog.
+- Video: text-to-video, image-to-video, and an AI avatar / virtual presenter.
+- **Auto** mode picks a provider; **Advanced** mode lets the user choose one.
+- Usage-based prepaid wallet in UZS. No mandatory subscription.
+- National-first: local language, currency, and payment methods.
 
-## Positioning
-"Your AI content strategist and production assistant for Instagram."
+Which of these exist today is tracked in [ROADMAP.md](ROADMAP.md). The catalog, mini-apps, video generation, provider selection, and wallet are **not implemented yet**.
 
-Never promise virality, guaranteed follower growth, or replacement of Meta analytics.
+## Principles
+- Never promise virality or guaranteed growth.
+- Official platform APIs only; no scraping and no invented metrics.
+- Tenant isolation and private storage by default.
 
-## Validation questions
-- Which pain drives willingness to pay: ideation, production, analytics, or strategy?
-- Which formats are used most: Reels, carousels, posts, Stories?
-- What tools do creators already pay for?
-- Would they connect a professional Instagram account?
+## Open questions
+- Which service do users pay for first?
+- Data-residency and payment requirements for Uzbekistan need legal review before launch.

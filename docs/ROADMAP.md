@@ -1,61 +1,42 @@
 # Development roadmap
 
-## M0 — Foundation (this branch)
-- [x] Product scope and architecture defined
-- [x] Next.js/TypeScript scaffold and dashboard shell
-- [x] Environment template and coding-agent guidance
-- [x] Install dependencies and add lint configuration
-- [ ] Verify production build with real Clerk configuration
-- [ ] Add format config and CI
+Priorities for AI Creator Infrastructure. Each phase depends on the ones named.
 
-## M1 — Creator workspace
-- [x] Select managed PostgreSQL provider (Neon)
-- [x] Add Drizzle schema and initial migration
-- [x] Implement Clerk authentication and workspace ownership
-- [x] Creator profile CRUD
-- [x] Ideas/drafts persistence and immutable draft revisions
-- [ ] Configure Clerk and Neon credentials and apply migration in the provider environment
-**Exit:** code paths are implemented; verify sign-up and persistence against configured Clerk and Neon projects.
+## P0 — Production readiness (in progress)
+- [x] Video deletion with quota release
+- [x] Cleanup route accepts authenticated GET and POST
+- [x] Structured error logging and health endpoint
+- [x] Migration history check in CI
+- [ ] Choose a hosting platform and schedule cleanup
+- [ ] Verify Clerk, Neon, Gemini, and the storage bucket in staging
+- [ ] Error monitoring and alerts
+- [ ] Real privacy policy and terms; legal review of data residency
 
-## M2 — AI creation loop
-- [x] Provider interface and first Gemini adapter
-- [x] Zod schemas for ideas and content output
-- [x] Idea generation and workspace saving UI
-- [x] Content generation, edit, save, duplicate, and revision flows
-- [ ] Regenerate-section flow
-- [x] Workspace generation quota, bounded retries, and usage history
-- [x] Initial secure video upload and asset tracking
-**Exit:** user can reliably generate, edit, and save content.
+## P1 — Durable jobs (after P0)
+- [ ] Queue, retries, provider webhooks, reconciliation
 
-M2 code is implemented. Before using the AI and video paths, configure `GEMINI_API_KEY`/`AI_MODEL` and S3-compatible storage in `.env.local`, configure storage CORS for the app origin, and apply the new migration to the development database. No migration is run as part of this code change.
+## P2 — Catalog and provider registry (after P0)
+- [ ] Service catalog, capability-based adapters, price data
 
-## M3 — Analytics
-- [ ] Meta developer app/API feasibility spike
-- [ ] Verify account types, metrics, scopes, endpoints, review requirements
-- [ ] OAuth and encrypted server-side token storage
-- [ ] Insights sync with freshness metadata
-- [ ] Dashboard with verified metrics and empty/error states
-- [ ] Manual metric entry fallback if API access is blocked
-**Exit:** eligible connected accounts see only verified supported metrics.
+## P3 — Wallet (after P2)
+- [ ] UZS ledger, reservation, settlement, metering
 
-## M4 — Next-content strategy
-- [ ] Combine profile, content library, and available insights
-- [ ] Generate prioritized recommendations with evidence and confidence
-- [ ] Feedback controls and completion tracking
-**Exit:** each suggestion is explainable and actionable.
+## P4 — Video mini-app (after P1 and P3)
+- [ ] Text-to-video and image-to-video, closed beta
 
-## M5 — Beta hardening
-- [ ] Onboarding and sample workspace
-- [ ] Activation/retention instrumentation
-- [ ] AI cost/latency monitoring
-- [ ] Security, privacy, terms, data export/deletion
-- [ ] Interview 10–20 target creators and run guided beta
-- [ ] Test pricing; do not assume willingness to pay
+## P5 — Payments and admin (after P3)
+- [ ] Local payment providers, admin panel, audit log
+- [ ] Paid launch after legal review and smoke tests
+
+## P6 — Auto, Advanced, avatar (after P4)
 
 ## Later
-Third-party AI video rendering, Meta publishing/scheduling after permission validation, team collaboration, additional social platforms.
+Instagram analytics through official Meta APIs, recommendations, publishing, team collaboration.
 
-## Suggested first two weeks
-Week 1: DB/auth, profile, ideas/drafts data model and CRUD.
-Week 2: AI adapter, idea generation, first content output, save/edit loop.
-This is a suggested sequence, not a delivery guarantee.
+## Completed foundation
+- [x] Next.js/TypeScript app, Clerk authentication, workspace ownership, CI
+- [x] Neon/Drizzle schema and migrations
+- [x] Creator profile, ideas, drafts, immutable revisions
+- [x] Gemini idea and content generation with workspace quota and history
+- [x] Secure video upload and library
+- [ ] Regenerate a single section of a draft

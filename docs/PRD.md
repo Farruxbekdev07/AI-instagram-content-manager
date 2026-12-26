@@ -1,50 +1,37 @@
-# Product requirements document
-**Status:** MVP definition · 2026-12-16
+# Product requirements
 
-## Goal
-Help creators plan and produce Instagram content, then use available performance data to improve future decisions.
+**Status:** AI Creator Infrastructure · updated 2026-12-26. Product goals are in [PRODUCT_VISION.md](PRODUCT_VISION.md).
 
-## Primary user
-Solo creator or small creator-led business without a dedicated strategist. Initial validation cohort: educational/how-to creators. Support faceless and on-camera formats.
+## Available in the codebase
+- Sign-up and a private workspace (Clerk).
+- Creator profile.
+- Idea generation and content generation (captions, carousel outlines, Reel scripts, Story sequences) with Gemini.
+- Saved ideas, drafts, revision history, and generation history.
+- Private video library: upload, download, delete; 5 GB per workspace. Production uploads stay disabled until the storage bucket is verified.
 
-## MVP modules
+The interface is currently English only.
 
-### 1. Creator profile
-Save brand name/description, niche/subtopics, target audience, primary goal (reach, engagement, leads, sales, community), language, tone, preferred formats, and constraints. Generation must use this profile but allow per-request overrides.
+## Required, not implemented
+| Capability | Requirement |
+|---|---|
+| Service catalog and mini-apps | One catalog; each service can be enabled independently |
+| Provider registry | Adapters registered by capability, with price data |
+| Background jobs | Long-running video generation runs as durable, idempotent jobs |
+| Video generation | Text-to-video, image-to-video, AI avatar |
+| Auto / Advanced | Automatic or manual provider selection |
+| Wallet | Prepaid UZS balance with an append-only ledger: reserve, then settle or release |
+| Payments | Local payment providers with verified, idempotent callbacks |
+| Admin | Catalog, pricing, users, and an audit log |
 
-### 2. Idea generation
-Inputs: optional topic seed, niche, audience, goal, language, format, and quantity.
-Each result: title, audience problem, hook, angle, suggested format, outline, CTA, and rationale.
-Users can save, edit, regenerate, or dismiss. Validate structured output and avoid duplicates in one response. Never state predictions as facts.
-
-### 3. Content studio
-First outputs: captions, carousel slide outlines, Reel scripts (hook, beats/scenes, voiceover, on-screen text, CTA), and Story sequences. Hashtag/keyword suggestions are optional and never framed as reach guarantees.
-Users can edit, save, duplicate, and regenerate a selected section.
-
-### 4. Analytics
-Connect eligible Instagram professional accounts using official Meta authorization only. Availability depends on current account eligibility, permissions, API endpoints, and Meta app review. Show sync time, metric definitions, time range, and honest empty/error states. No password collection, scraping, or invented metrics. If API access is unavailable, provide clearly labeled sample mode or manual metric entry.
-
-### 5. Next-content strategy
-Use creator profile, saved ideas/drafts, and analytics when available. Return 3–5 prioritized actions with topic/format, rationale/evidence, confidence, and missing-data notes. Without analytics, clearly say recommendations are profile-based rather than performance-based.
-
-### 6. Video workflow
-Reel scripts and storyboards are in scope. Actual video rendering is a later third-party API integration behind an adapter; do not train or build a proprietary video model in MVP.
+## Later
+Instagram analytics through official Meta APIs and next-content recommendations, with honest empty states when data is unavailable.
 
 ## Out of scope
-Automated DMs/comments, scraping, guaranteed growth/virality, multi-platform publishing, autonomous publishing without approval, proprietary video model.
-
-## Core journeys
-1. Sign up → creator profile → generate ideas → save idea → generate/edit Reel script or carousel → save draft.
-2. Connect professional Instagram account → sync supported insights → review performance → request next-content recommendations.
-3. Use ideas and content generation without connecting Instagram; connect later.
+Automated DMs or comments, scraping, guaranteed growth, training a proprietary video model, publishing without the user's approval.
 
 ## Non-functional requirements
-- Secrets and vendor calls server-side.
+- Secrets and provider calls stay server-side.
 - Zod validation for inputs and AI output.
-- Per-user quotas/rate limits and bounded retries.
-- Log provider/model/latency and estimated cost where available.
 - Workspace-level authorization on every data access.
-- Accessible responsive UI with loading, empty, and error states.
-
-## Beta metrics
-Activation, time-to-first-saved-draft, weekly active creators, ideas-to-drafts conversion, drafts per active user, repeat generation, Meta connection/sync success, retention, and willingness-to-pay interviews. Establish baselines before setting targets.
+- Workspace quotas, bounded retries, and idempotent operations.
+- Structured logs without secrets, signed URLs, or user content.

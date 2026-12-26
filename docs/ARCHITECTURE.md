@@ -1,24 +1,26 @@
 # Architecture
 
-Start as a modular monolith in Next.js App Router. Avoid microservices until scale justifies them.
+A modular monolith in Next.js App Router. No microservices until scale justifies them.
 
+## Current
 ```text
-Browser UI
-  -> Next.js App Router
-     -> Server Components / Client Components
-     -> Route Handlers or Server Actions
-        -> Auth + workspace authorization
-        -> Zod validation
-        -> Domain services (profile, ideas, drafts, analytics, strategy)
-        -> AI provider adapter
-        -> Instagram Graph API adapter
+Browser
+  -> Next.js (Clerk middleware)
+     -> Server Components, Server Actions, Route Handlers
+        -> workspace authorization -> Zod validation
+        -> content, AI generation (Gemini adapter), video
      -> PostgreSQL via Drizzle
-     -> Object storage (later)
-     -> Background jobs for sync/retries (later)
+     -> private S3-compatible storage (presigned URLs)
+External scheduler (not configured) -> cleanup route
 ```
+All work runs inside a request.
+
+## Target (not implemented)
+Service catalog and mini-apps, a capability-based provider registry, durable background jobs for video generation, a UZS wallet ledger, payment callbacks, and an admin area, all inside the same monolith.
 
 ## Boundaries
 - UI never calls AI vendors or Meta directly.
+- New AI providers are added as adapters, not as vendor calls in feature code.
 - Secrets and social tokens remain server-side; encrypt tokens at rest.
 - Domain services depend on interfaces, not vendor SDKs.
 - Parse and validate AI output before persistence/display.
@@ -45,17 +47,13 @@ M1 does not call AI or Meta, upload files, or run background jobs. `generation_r
 - Video uploads use short-lived S3-compatible signed URLs. Browser uploads go directly to private object storage; the server verifies object size and content type before marking an asset uploaded. Workspace-scoped download URLs expire after five minutes.
 - Video duration and dimensions are decoded in the browser and recorded as client-reported metadata. Transcoding, server-side media probing, malware scanning, and background processing are future work.
 
-## Suggested structure
-```text
-src/
-  app/(auth)/
-  app/(dashboard)/
-  app/api/
-  components/{ui,layout,features}/
-  lib/{ai,auth,db,integrations,validations}/
-  server/{services,repositories}/
-  types/
-```
+## Video deletion and cleanup
+`DELETE /api/videos/:assetId` first marks the row (scoped to the workspace), which blocks completion and download, then removes the object. A signed upload URL lasts five minutes and an upload started just before expiry can finish later, so a row younger than one hour is kept and still counts against the quota. Cleanup removes the object again and then the row. Failed object deletions are retried the same way. With bucket versioning enabled a delete only adds a marker, so versioning must be off or paired with a lifecycle rule.
+
+## Operations
+- `/api/cron/cleanup-video-assets`: `GET` or `POST` with `Authorization: Bearer <CRON_SECRET>`.
+- `/api/health`: public; returns `ok` or `unavailable` (database reachability only).
+- `src/server/logger.ts`: JSON lines with event, IDs, error class and code. Messages and stacks are omitted on purpose. No external log or alert service is connected.
 
 ## Failure handling
-Bounded retries/timeouts for transient AI errors; actionable token-expiry/permission errors for Meta; idempotent background sync; explicit last-success timestamps.
+Bounded retries and timeouts for AI calls. Future background jobs must be idempotent and record their last success.

@@ -4,25 +4,30 @@
 - [x] Product scope and architecture defined
 - [x] Next.js/TypeScript scaffold and dashboard shell
 - [x] Environment template and coding-agent guidance
-- [ ] Install dependencies and verify build locally
-- [ ] Add lint/format config and CI
+- [x] Install dependencies and add lint configuration
+- [ ] Verify production build with real Clerk configuration
+- [ ] Add format config and CI
 
 ## M1 — Creator workspace
-- [ ] Select managed PostgreSQL provider
-- [ ] Add Drizzle schema and migrations
-- [ ] Implement authentication and workspace ownership
-- [ ] Creator profile CRUD
-- [ ] Ideas/drafts persistence
-**Exit:** user can define their niche and save ideas/drafts.
+- [x] Select managed PostgreSQL provider (Neon)
+- [x] Add Drizzle schema and initial migration
+- [x] Implement Clerk authentication and workspace ownership
+- [x] Creator profile CRUD
+- [x] Ideas/drafts persistence and immutable draft revisions
+- [ ] Configure Clerk and Neon credentials and apply migration in the provider environment
+**Exit:** code paths are implemented; verify sign-up and persistence against configured Clerk and Neon projects.
 
 ## M2 — AI creation loop
-- [ ] Provider interface and first Gemini adapter
-- [ ] Zod schemas for idea, caption, carousel, and Reel script
-- [ ] Idea generation endpoint and UI
-- [ ] Content generation endpoint and UI
-- [ ] Edit/save/duplicate/regenerate-section flows
-- [ ] Quotas, rate limits, retry handling, usage logging
+- [x] Provider interface and first Gemini adapter
+- [x] Zod schemas for ideas and content output
+- [x] Idea generation and workspace saving UI
+- [x] Content generation, edit, save, duplicate, and revision flows
+- [ ] Regenerate-section flow
+- [x] Workspace generation quota, bounded retries, and usage history
+- [x] Initial secure video upload and asset tracking
 **Exit:** user can reliably generate, edit, and save content.
+
+M2 code is implemented. Before using the AI and video paths, configure `GEMINI_API_KEY`/`AI_MODEL` and S3-compatible storage in `.env.local`, configure storage CORS for the app origin, and apply the new migration to the development database. No migration is run as part of this code change.
 
 ## M3 — Analytics
 - [ ] Meta developer app/API feasibility spike

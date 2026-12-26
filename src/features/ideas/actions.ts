@@ -1,0 +1,117 @@
+"use server";
+
+import { randomUUID } from "node:crypto";
+import { revalidatePath } from "next/cache";
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
+import { fieldErrorsFromZod, idleActionState, type FormActionState } from "@/features/forms/action-state";
+import { DrizzleContentRepository } from "@/server/content-repository";
+import { getDb } from "@/server/db/client";
+import { resolveWorkspaceContext } from "@/server/workspace-context";
+import { AiDuplicateRequestError, AiQuotaError, generateIdeas } from "@/server/ai/content-generator";
+import { AiProviderError } from "@/server/ai/providers/gemini";
+import { contentIdeas, creatorProfiles, generationRuns } from "@/server/db/schema";
+
+const ideaSchema = z.object({
+  id: z.union([z.literal(""), z.string().uuid()]).optional(),
+  title: z.string().trim().min(1, "Add a title.").max(140),
+  description: z.string().trim().max(4000),
+  targetAudience: z.string().trim().max(300),
+  contentFormat: z.enum(["reel", "carousel", "post", "story"]),
+  hook: z.string().trim().max(500),
+  angle: z.string().trim().max(500).optional().default(""),
+  outline: z.preprocess((value) => typeof value === "string" ? value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 8) : value, z.array(z.string().trim().min(1).max(500)).max(8)).optional().default([]),
+  callToAction: z.string().trim().max(300).optional().default(""),
+  rationale: z.string().trim().max(800).optional().default(""),
+  generationRunId: z.union([z.literal(""), z.string().uuid()]).optional(),
+  status: z.enum(["proposed", "saved", "dismissed", "converted"]),
+});
+
+export async function saveIdeaAction(_previous: FormActionState, formData: FormData): Promise<FormActionState> {
+  const parsed = ideaSchema.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) return { status: "error", message: "Review the highlighted fields.", fieldErrors: fieldErrorsFromZod(parsed.error) };
+
+  const { id = "", ...inputData } = parsed.data;
+  const input = { ...inputData, generationRunId: inputData.generationRunId || null };
+  const { workspace } = await resolveWorkspaceContext();
+  try {
+    const content = new DrizzleContentRepository(getDb());
+    const result = id ? await content.updateIdea(workspace.id, id, input) : await content.createIdea(workspace.id, input);
+    if (!result) return { status: "error", message: "Idea not found in this workspace." };
+    revalidatePath("/ideas");
+    revalidatePath("/dashboard");
+    return { ...idleActionState, status: "success", message: id ? "Idea updated." : "Idea saved." };
+  } catch {
+    return { status: "error", message: "We couldn't save this idea. Try again." };
+  }
+}
+
+const generationSchema = z.object({ topic: z.string().trim().max(300), language: z.enum(["en", "ru", "uz"]), count: z.coerce.number().int().min(1).max(8), requestKey: z.string().uuid() });
+
+export async function generateIdeasAction(_previous: FormActionState, formData: FormData): Promise<FormActionState> {
+  const parsed = generationSchema.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) return { status: "error", message: "Choose valid generation settings." };
+  const { workspace } = await resolveWorkspaceContext();
+  const correlationId = randomUUID();
+  try {
+    const [profile] = await getDb().select().from(creatorProfiles).where(eq(creatorProfiles.workspaceId, workspace.id)).limit(1);
+    const result = await generateIdeas({
+      workspaceId: workspace.id,
+      profile: profile ?? { niche: "", targetAudience: { description: "", painPoints: [] }, goals: [], language: "English", tone: "Friendly", preferredFormats: [] },
+      ...parsed.data,
+      correlationId,
+    });
+    return { status: "success", message: `Generated ${result.ideas.length} ideas. Save the ones you want to keep.`, data: { runId: result.runId, ideas: result.ideas } };
+  } catch (error) {
+    if (error instanceof AiQuotaError) return { status: "error", message: "Your workspace reached its daily AI limit. Try again later." };
+    if (error instanceof AiDuplicateRequestError) return { status: "error", message: "This request was already submitted. Start a new generation if you still need ideas." };
+    const providerError = error instanceof AiProviderError ? error : null;
+    const databaseCode = error && typeof error === "object" && "code" in error && typeof error.code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(error.code) ? error.code : undefined;
+    console.error("[ai-generation]", JSON.stringify({ event: "idea_action_failed", correlationId, stage: providerError?.stage ?? "workspace_or_database", modelId: providerError?.modelId, providerRole: providerError?.providerRole, attempt: providerError?.attempt, durationMs: providerError?.durationMs, httpStatus: providerError?.httpStatus, providerCode: providerError?.providerCode, providerStatus: providerError?.providerStatus, databaseCode, errorName: error instanceof Error ? error.name : "UnknownError", sanitizedErrorMessage: providerError?.message ?? "Generation failed before a validated provider response." }));
+    const status = providerError?.httpStatus ? ` (HTTP ${providerError.httpStatus}${providerError.providerStatus ? `, ${providerError.providerStatus}` : ""})` : "";
+    return { status: "error", message: `${providerError?.message ?? "Idea generation failed. Check server diagnostics."}${status} Reference: ${correlationId}.` };
+  }
+}
+
+const generatedIdeaSchema = z.object({
+  generationRunId: z.string().uuid(), title: z.string().trim().min(3).max(140), description: z.string().trim().min(5).max(4000),
+  targetAudience: z.string().trim().min(3).max(300), contentFormat: z.enum(["reel", "carousel", "post", "story"]),
+  hook: z.string().trim().min(3).max(500), angle: z.string().trim().min(3).max(500), outline: z.array(z.string().trim().min(1).max(500)).min(2).max(8),
+  callToAction: z.string().trim().min(2).max(300), rationale: z.string().trim().min(3).max(800),
+});
+
+export async function saveGeneratedIdeaAction(formData: FormData): Promise<void> {
+  const raw = formData.get("idea");
+  if (typeof raw !== "string" || raw.length > 12000) return;
+  let decoded: unknown;
+  try { decoded = JSON.parse(raw); } catch { return; }
+  const parsed = generatedIdeaSchema.safeParse(decoded);
+  if (!parsed.success) return;
+  const { workspace } = await resolveWorkspaceContext();
+  const { generationRunId, ...idea } = parsed.data;
+  const db = getDb();
+  const [run] = await db
+    .select({ id: generationRuns.id })
+    .from(generationRuns)
+    .where(and(
+      eq(generationRuns.workspaceId, workspace.id),
+      eq(generationRuns.id, generationRunId),
+      eq(generationRuns.taskType, "idea_generation"),
+      eq(generationRuns.status, "succeeded"),
+    ))
+    .limit(1);
+  if (!run) return;
+  await db.insert(contentIdeas).values({ workspaceId: workspace.id, generationRunId, ...idea });
+  revalidatePath("/ideas");
+  revalidatePath("/dashboard");
+}
+
+export async function deleteIdeaAction(formData: FormData): Promise<void> {
+  const parsed = z.string().uuid().safeParse(formData.get("id"));
+  if (!parsed.success) return;
+  const { workspace } = await resolveWorkspaceContext();
+  await new DrizzleContentRepository(getDb()).deleteIdea(workspace.id, parsed.data);
+  revalidatePath("/ideas");
+  revalidatePath("/drafts");
+  revalidatePath("/dashboard");
+}

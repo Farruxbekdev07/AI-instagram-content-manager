@@ -1,17 +1,24 @@
 # Proposed database schema
 
-Use UUID primary keys, UTC timestamps, and workspace ownership. Confirm exact columns and constraints in Drizzle migrations.
+Use UUID primary keys, UTC timestamps, and workspace ownership. The M1 source of truth is `src/server/db/schema.ts`; the initial SQL migration is `drizzle/0000_bored_senator_kelly.sql`.
 
 ## Tables
-- **users:** id, email (unique), name, created_at, updated_at
-- **workspaces:** id, owner_user_id → users.id, name, created_at, updated_at
-- **creator_profiles:** id, workspace_id (unique), brand_name, bio, niche, sub_niches, target_audience, primary_goal, language, tone, preferred_formats, constraints (jsonb), timestamps
-- **content_ideas:** id, workspace_id, creator_profile_id, title, audience_problem, hook, angle, format, outline (jsonb), cta, rationale, status, generation_id, timestamps
-- **content_drafts:** id, workspace_id, idea_id nullable, content_type (caption/carousel/reel_script/story), title, body (jsonb), status, language, tone, generation_id, timestamps
-- **ai_generations:** id, workspace_id, task_type, provider, model, input/output (jsonb), status, latency_ms, estimated_cost, error_code, created_at
-- **social_accounts:** id, workspace_id, platform, platform_account_id, username, account_type, encrypted_access_token, token_expires_at, scopes, connected_at, last_synced_at; unique(platform, platform_account_id)
-- **metric_snapshots:** id, social_account_id, media_id nullable, metric_name, metric_value, period_start/end, source, fetched_at, raw_payload (jsonb)
-- **strategy_recommendations:** id, workspace_id, title, action, rationale, evidence (jsonb), confidence, status, generated_at, completed_at
+- **users:** internal UUID, unique Clerk `auth_subject`, optional synchronized email/name/avatar, timestamps
+- **workspaces:** id, name, unique slug, timestamps
+- **workspace_members:** workspace/user composite primary key and role; M1 provisions a single owner membership
+- **creator_profiles:** one per workspace; niche, sub-niches, audience, goals, language, tone, preferred formats, constraints (JSONB), timestamps
+- **content_ideas:** workspace and optional profile/generation references, title, description, audience, format, hook, status, timestamps
+- **content_drafts:** workspace/profile, optional source idea, title, type, JSONB body, status, timestamps
+- **draft_revisions:** workspace/draft, monotonic revision number, complete title/type/body snapshot, change description, timestamp
+- **generation_runs:** workspace, task/provider/model and prompt/schema versions, status, token/latency/cost fields and metadata (foundation for later generation)
+- **video_assets:** workspace, private object key, safe filename/content metadata, upload/processing status, duration/dimensions, and timestamps
+- Social accounts, metric snapshots, and strategy recommendations are planned for later milestones and are not present in M1.
+
+## M2 additions
+- Ideas store angle, outline, call to action, rationale, and optional generation run.
+- Drafts can reference the generation run that seeded them.
+- `video_assets` belongs to one workspace and has a unique storage key. Status begins at `pending`, then advances to `uploaded`; `processing`, `ready`, and `failed` are reserved for a future worker.
+- Apply `drizzle/0001_rainy_magneto.sql` to the development database before using M2 generation or video pages.
 
 ## Data rules
-Scope all repository operations to workspace_id. Never store plaintext access tokens. Define raw-payload retention, deletion cascades, export, and account disconnection behavior. Index workspace_id + created_at and account/media metric lookups.
+Scope all content repository operations to `workspace_id`; composite tenant-aware foreign keys prevent cross-workspace profile, idea, generation, and draft references. Draft edits append revisions and restoration creates a new revision. Provider token storage and retention rules must be designed before social integration. Workspace-owned tables have workspace-oriented indexes.

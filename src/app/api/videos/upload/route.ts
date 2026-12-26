@@ -1,18 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { and, count, eq, gte, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getDb } from "@/server/db/client";
-import { videoAssets } from "@/server/db/schema";
-import { findPendingVideoAsset, markVideoUploaded } from "@/server/video-repository";
+import { cleanupExpiredVideoUploads } from "@/server/video-cleanup";
+import { chargeOversizedUpload, findPendingVideoAsset, markVideoUploaded, reserveVideoUpload, UPLOAD_RETRY_AFTER_SECONDS } from "@/server/video-repository";
 import { createPresignedObjectUrl, getObjectStorageConfig } from "@/server/video-storage";
 import { resolveApiWorkspaceContext } from "@/server/workspace-context";
 import { matchesVideoSignature, type SupportedVideoContentType } from "@/server/video-format";
 
 const maxBytes = 250 * 1024 * 1024;
 const maxRequestBytes = 8 * 1024;
-const uploadWindowMs = 10 * 60 * 1000;
-const maxUploadsPerWindow = 10;
 const accepted = { "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm" } as const;
 const requestSchema = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("prepare"), fileName: z.string().trim().min(1).max(180), contentType: z.enum(["video/mp4", "video/quicktime", "video/webm"]), sizeBytes: z.number().int().min(1).max(maxBytes) }),
@@ -92,42 +88,28 @@ export async function POST(request: Request) {
         key,
         method: "PUT",
         contentType: prepare.contentType,
+        // Storage rejects a body whose length differs from the reserved size.
+        contentLength: prepare.sizeBytes,
         ifNoneMatch: true,
         expiresSeconds: 300,
       });
-      const db = getDb();
-      const created = await db.transaction(async (tx) => {
-        // A transaction-scoped advisory lock makes the rolling quota atomic
-        // across concurrent serverless requests for the same workspace.
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${workspace.id}))`);
-        const windowStart = new Date(Date.now() - uploadWindowMs);
-        const [usage] = await tx
-          .select({ total: count() })
-          .from(videoAssets)
-          .where(and(eq(videoAssets.workspaceId, workspace.id), gte(videoAssets.createdAt, windowStart)));
-        if (usage.total >= maxUploadsPerWindow) return null;
-
-        const [asset] = await tx
-          .insert(videoAssets)
-          .values({
-            id,
-            workspaceId: workspace.id,
-            storageKey: key,
-            originalFileName: safeName,
-            contentType: prepare.contentType,
-            sizeBytes: prepare.sizeBytes,
-            status: "pending",
-          })
-          .returning({ id: videoAssets.id });
-        return asset;
-      });
-      if (!created) {
+      const reserve = () => reserveVideoUpload({ id, workspaceId: workspace.id, storageKey: key, originalFileName: safeName, contentType: prepare.contentType, sizeBytes: prepare.sizeBytes });
+      let outcome = await reserve();
+      if (outcome === "storage_full") {
+        // Abandoned uploads may be holding quota; release them without waiting for the cron job.
+        const released = await cleanupExpiredVideoUploads({ workspaceId: workspace.id, batchSize: 20 }).catch(() => null);
+        if (released?.deleted) outcome = await reserve();
+      }
+      if (outcome === "rate_limited") {
         return NextResponse.json(
           { error: "Upload limit reached. Try again in a few minutes." },
-          { status: 429, headers: { "Retry-After": String(Math.ceil(uploadWindowMs / 1000)) } },
+          { status: 429, headers: { "Retry-After": String(UPLOAD_RETRY_AFTER_SECONDS) } },
         );
       }
-      return NextResponse.json({ assetId: created.id, uploadUrl });
+      if (outcome === "storage_full") {
+        return NextResponse.json({ error: "This upload would exceed your workspace's 5 GB video storage limit." }, { status: 409 });
+      }
+      return NextResponse.json({ assetId: id, uploadUrl });
     }
 
     const [asset] = await findPendingVideoAsset(workspace.id, parsed.data.assetId);
@@ -137,6 +119,12 @@ export async function POST(request: Request) {
     const contentLength = head.headers.get("content-length");
     const contentType = head.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
     const sizeBytes = contentLength === null ? Number.NaN : Number(contentLength);
+    if (head.ok && Number.isSafeInteger(sizeBytes) && sizeBytes > asset.sizeBytes) {
+      // Only possible if storage ignored the signed length. Count what is really
+      // stored; the row stays pending, so it can never be downloaded and cleanup removes it.
+      console.error("[video-upload]", JSON.stringify({ event: "oversized_object", workspaceId: workspace.id, assetId: asset.id }));
+      await chargeOversizedUpload(workspace.id, asset.id, sizeBytes);
+    }
     if (!head.ok || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes !== asset.sizeBytes || sizeBytes > maxBytes || contentType !== asset.contentType || !(asset.contentType in accepted)) {
       return NextResponse.json({ error: "The uploaded file could not be verified." }, { status: 400 });
     }

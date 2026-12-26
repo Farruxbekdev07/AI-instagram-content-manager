@@ -106,3 +106,16 @@ describe("S3-compatible object signatures", () => {
     expect(new PgDialect().sqlToQuery(condition as never).params).toEqual(["workspace-owned", "video-1", "pending"]);
   });
 });
+
+describe("signed upload length", () => {
+  const upload = (contentLength?: number) => new URL(createPresignedObjectUrl(config, { key: "workspaces/w/videos/v.mp4", method: "PUT", contentType: "video/mp4", contentLength, ifNoneMatch: true, expiresSeconds: 300, now: new Date("2026-12-22T10:00:00.000Z") }));
+
+  it("binds the signature to the exact content length", () => {
+    expect(upload(1024).searchParams.get("X-Amz-SignedHeaders")).toBe("content-length;content-type;host;if-none-match");
+    expect(upload(1024).searchParams.get("X-Amz-Signature")).not.toBe(upload(1025).searchParams.get("X-Amz-Signature"));
+  });
+
+  it("rejects an invalid content length", () => {
+    for (const value of [0, -1, 1.5]) expect(() => upload(value)).toThrow("positive integer");
+  });
+});

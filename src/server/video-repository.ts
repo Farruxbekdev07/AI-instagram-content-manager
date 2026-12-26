@@ -1,9 +1,49 @@
 import "server-only";
-import { and, desc, eq, lt } from "drizzle-orm";
+import { and, count, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { getDb } from "./db/client";
 import { videoAssets } from "./db/schema";
 
 const cleanupMarker = "expired_pending_upload_cleanup";
+
+export const WORKSPACE_STORAGE_LIMIT_BYTES = 5 * 1024 ** 3;
+const uploadWindowMs = 10 * 60 * 1000;
+const maxUploadsPerWindow = 10;
+export const UPLOAD_RETRY_AFTER_SECONDS = uploadWindowMs / 1000;
+const maxStoredSize = 2_147_483_647; // size_bytes is a PostgreSQL integer
+
+/**
+ * Creates the pending row that reserves quota for an upload. Every row counts,
+ * whatever its status, until its object is deleted and the row removed.
+ */
+export function reserveVideoUpload(values: { id: string; workspaceId: string; storageKey: string; originalFileName: string; contentType: string; sizeBytes: number }) {
+  return getDb().transaction(async (tx) => {
+    // A transaction-scoped advisory lock makes both limits atomic across
+    // concurrent serverless requests for the same workspace.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${values.workspaceId}))`);
+    const [recent] = await tx
+      .select({ total: count() })
+      .from(videoAssets)
+      .where(and(eq(videoAssets.workspaceId, values.workspaceId), gte(videoAssets.createdAt, new Date(Date.now() - uploadWindowMs))));
+    if (recent.total >= maxUploadsPerWindow) return "rate_limited" as const;
+
+    const [stored] = await tx
+      .select({ bytes: sql<string>`coalesce(sum(${videoAssets.sizeBytes}), 0)` })
+      .from(videoAssets)
+      .where(eq(videoAssets.workspaceId, values.workspaceId));
+    if (Number(stored.bytes) + values.sizeBytes > WORKSPACE_STORAGE_LIMIT_BYTES) return "storage_full" as const;
+
+    await tx.insert(videoAssets).values({ ...values, status: "pending" });
+    return "reserved" as const;
+  });
+}
+
+/** Charges the real size of an object that turned out larger than declared. */
+export async function chargeOversizedUpload(workspaceId: string, assetId: string, actualBytes: number) {
+  await getDb()
+    .update(videoAssets)
+    .set({ sizeBytes: Math.min(actualBytes, maxStoredSize) })
+    .where(and(eq(videoAssets.workspaceId, workspaceId), eq(videoAssets.id, assetId), eq(videoAssets.status, "pending"), lt(videoAssets.sizeBytes, Math.min(actualBytes, maxStoredSize))));
+}
 
 export function listVideoAssets(workspaceId: string) {
   return getDb().select().from(videoAssets).where(eq(videoAssets.workspaceId, workspaceId)).orderBy(desc(videoAssets.createdAt));
@@ -30,11 +70,11 @@ export async function markVideoUploaded(input: { workspaceId: string; assetId: s
   return asset ?? null;
 }
 
-export function listExpiredPendingVideoAssets(cutoff: Date, limit = 100) {
+export function listExpiredPendingVideoAssets(cutoff: Date, limit = 100, workspaceId?: string) {
   return getDb()
     .select({ id: videoAssets.id, storageKey: videoAssets.storageKey })
     .from(videoAssets)
-    .where(and(eq(videoAssets.status, "pending"), lt(videoAssets.createdAt, cutoff)))
+    .where(and(eq(videoAssets.status, "pending"), lt(videoAssets.createdAt, cutoff), workspaceId ? eq(videoAssets.workspaceId, workspaceId) : undefined))
     .orderBy(videoAssets.createdAt)
     .limit(limit);
 }
@@ -57,11 +97,11 @@ export async function claimExpiredPendingVideoAsset(assetId: string, cutoff: Dat
 }
 
 /** Returns previously claimed assets whose object deletion needs retrying. */
-export function listVideoAssetsAwaitingCleanup(limit = 100) {
+export function listVideoAssetsAwaitingCleanup(limit = 100, workspaceId?: string) {
   return getDb()
     .select({ id: videoAssets.id, storageKey: videoAssets.storageKey })
     .from(videoAssets)
-    .where(and(eq(videoAssets.status, "failed"), eq(videoAssets.processingError, cleanupMarker)))
+    .where(and(eq(videoAssets.status, "failed"), eq(videoAssets.processingError, cleanupMarker), workspaceId ? eq(videoAssets.workspaceId, workspaceId) : undefined))
     .orderBy(videoAssets.createdAt)
     .limit(limit);
 }

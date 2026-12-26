@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 const root = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
+  // tsconfig keeps JSX for Next.js; component tests need it compiled.
+  oxc: { jsx: { runtime: "automatic" } },
   resolve: {
     alias: {
       "@": path.resolve(root, "src"),
@@ -13,5 +15,5 @@ export default defineConfig({
       "server-only": path.resolve(root, "tests/mocks/server-only.ts"),
     },
   },
-  test: { environment: "node", include: ["tests/**/*.test.ts"] },
+  test: { environment: "node", include: ["tests/**/*.test.{ts,tsx}", "src/**/*.test.ts"], globalSetup: ["tests/global-setup.ts"] },
 });

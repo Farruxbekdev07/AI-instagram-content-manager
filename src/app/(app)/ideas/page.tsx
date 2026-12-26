@@ -5,6 +5,9 @@ import { DrizzleContentRepository } from "@/server/content-repository";
 import { getDb } from "@/server/db/client";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 
+// Generation actions run under this route; see server/ai/generation-limits.ts.
+export const maxDuration = 60;
+
 export default async function IdeasPage() {
   const { workspace } = await resolveWorkspaceContext();
   const ideas = await new DrizzleContentRepository(getDb()).listIdeas(workspace.id);

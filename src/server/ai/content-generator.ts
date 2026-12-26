@@ -1,8 +1,10 @@
 import "server-only";
 import { z } from "zod";
-import { and, count, eq, gte, sql } from "drizzle-orm";
+import { and, count, eq, gte, isNull, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
 import { generationRuns } from "@/server/db/schema";
+import { failStaleRuns } from "@/server/generation-repository";
+import { ABANDONED_RUN_CATEGORY } from "./generation-limits";
 import { AiProviderError, generateJson } from "./providers/gemini";
 
 const ideaSchema = z.object({
@@ -42,6 +44,8 @@ export class AiDuplicateRequestError extends Error {
 async function startRun(workspaceId: string, taskType: string, correlationId: string, requestKey: string) {
   const db = getDb();
   const model = process.env.AI_MODEL || "gemini-3.8-flash";
+  // Outside the transaction: a rejected request must not roll this cleanup back.
+  await failStaleRuns(workspaceId);
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ai:${workspaceId}`}, 0))`);
     const [existing] = await tx.select({ id: generationRuns.id }).from(generationRuns).where(and(
@@ -49,16 +53,23 @@ async function startRun(workspaceId: string, taskType: string, correlationId: st
       sql`${generationRuns.metadata}->>'requestKey' = ${requestKey}`,
     )).limit(1);
     if (existing) throw new AiDuplicateRequestError();
-    const [usage] = await tx.select({ total: count() }).from(generationRuns).where(and(eq(generationRuns.workspaceId, workspaceId), gte(generationRuns.createdAt, new Date(Date.now() - 24 * 60 * 60 * 1000))));
+    const [usage] = await tx.select({ total: count() }).from(generationRuns).where(and(eq(generationRuns.workspaceId, workspaceId), gte(generationRuns.createdAt, new Date(Date.now() - 24 * 60 * 60 * 1000)),
+      // Interrupted requests never delivered a result, so they are not charged.
+      or(isNull(generationRuns.errorCategory), ne(generationRuns.errorCategory, ABANDONED_RUN_CATEGORY)),
+    ));
     if (usage.total >= 20) throw new AiQuotaError();
     const [run] = await tx.insert(generationRuns).values({ workspaceId, taskType, provider: "gemini", model, promptVersion: "m2-v1", outputSchemaVersion: "m2-v1", status: "running", metadata: { correlationId, requestKey } }).returning({ id: generationRuns.id });
     return run.id;
   });
 }
 
-async function finishRun(input: { runId: string; correlationId: string; requestKey: string; status: "succeeded" | "failed"; latencyMs: number; model?: string; output?: unknown; errorCategory?: string }) {
+async function finishRun(input: { workspaceId: string; runId: string; correlationId: string; requestKey: string; status: "succeeded" | "failed"; latencyMs: number; model?: string; output?: unknown; errorCategory?: string }) {
   const metadata = { correlationId: input.correlationId, requestKey: input.requestKey, ...(input.output === undefined ? {} : { output: input.output }) };
-  await getDb().update(generationRuns).set({ status: input.status, latencyMs: input.latencyMs, ...(input.model ? { model: input.model } : {}), errorCategory: input.errorCategory, metadata }).where(eq(generationRuns.id, input.runId));
+  await getDb().update(generationRuns).set({ status: input.status, latencyMs: input.latencyMs, ...(input.model ? { model: input.model } : {}), errorCategory: input.errorCategory, metadata }).where(and(
+    eq(generationRuns.workspaceId, input.workspaceId),
+    eq(generationRuns.id, input.runId),
+    eq(generationRuns.status, "running"),
+  ));
 }
 
 export async function generateIdeas(input: {
@@ -76,11 +87,11 @@ export async function generateIdeas(input: {
   try {
     const result = await generateJson({ system: generationSystem, prompt: `Generate ${input.count} distinct Instagram content ideas. Each idea must include title, description, targetAudience, contentFormat (reel/carousel/post/story), hook, angle, an outline array, callToAction, and rationale. Context: ${JSON.stringify(context)}`, schema: ideasSchema, correlationId: input.correlationId });
     const unique = [...new Map(result.data.ideas.map((idea) => [idea.title.toLocaleLowerCase(input.language), idea])).values()];
-    await finishRun({ runId, correlationId: input.correlationId, requestKey: input.requestKey, status: "succeeded", latencyMs: result.latencyMs, model: result.model, output: { ideas: unique } });
+    await finishRun({ workspaceId: input.workspaceId, runId, correlationId: input.correlationId, requestKey: input.requestKey, status: "succeeded", latencyMs: result.latencyMs, model: result.model, output: { ideas: unique } });
     return { ideas: unique, runId };
   } catch (error) {
     const errorCategory = error instanceof AiProviderError ? `${error.stage}${error.httpStatus ? `_${error.httpStatus}` : ""}` : error instanceof Error ? error.name : "unknown";
-    await finishRun({ runId, correlationId: input.correlationId, requestKey: input.requestKey, status: "failed", latencyMs: Date.now() - startedAt, model: error instanceof AiProviderError ? error.modelId : undefined, errorCategory });
+    await finishRun({ workspaceId: input.workspaceId, runId, correlationId: input.correlationId, requestKey: input.requestKey, status: "failed", latencyMs: Date.now() - startedAt, model: error instanceof AiProviderError ? error.modelId : undefined, errorCategory }).catch(() => console.error("[ai-generation]", JSON.stringify({ event: "run_status_update_failed", correlationId: input.correlationId })));
     throw error;
   }
 }
@@ -104,12 +115,12 @@ export async function generateContent(input: {
       schema: contentSchema,
       correlationId: input.correlationId,
     });
-    await finishRun({ runId, correlationId: input.correlationId, requestKey: input.requestKey, status: "succeeded", latencyMs: result.latencyMs, model: result.model, output: result.data });
+    await finishRun({ workspaceId: input.workspaceId, runId, correlationId: input.correlationId, requestKey: input.requestKey, status: "succeeded", latencyMs: result.latencyMs, model: result.model, output: result.data });
     const text = [`HOOK\n${result.data.hook}`, result.data.body, `CALL TO ACTION\n${result.data.callToAction}`, result.data.hashtags.length ? `HASHTAGS\n${result.data.hashtags.join(" ")}` : ""].filter(Boolean).join("\n\n");
     return { text, runId };
   } catch (error) {
     const errorCategory = error instanceof AiProviderError ? `${error.stage}${error.httpStatus ? `_${error.httpStatus}` : ""}` : error instanceof Error ? error.name : "unknown";
-    await finishRun({ runId, correlationId: input.correlationId, requestKey: input.requestKey, status: "failed", latencyMs: Date.now() - startedAt, model: error instanceof AiProviderError ? error.modelId : undefined, errorCategory });
+    await finishRun({ workspaceId: input.workspaceId, runId, correlationId: input.correlationId, requestKey: input.requestKey, status: "failed", latencyMs: Date.now() - startedAt, model: error instanceof AiProviderError ? error.modelId : undefined, errorCategory }).catch(() => console.error("[ai-generation]", JSON.stringify({ event: "run_status_update_failed", correlationId: input.correlationId })));
     throw error;
   }
 }

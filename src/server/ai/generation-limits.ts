@@ -1,0 +1,14 @@
+/** `maxDuration` of the pages that run generation actions is 60s; keep headroom for auth and database work. */
+export const MAX_GENERATION_DEADLINE_MS = 50_000;
+export const MIN_GENERATION_DEADLINE_MS = 5_000;
+export const DEFAULT_GENERATION_DEADLINE_MS = 45_000;
+
+/** Far beyond any live request, so an older unfinished run was interrupted. */
+export const STALE_RUN_AFTER_MS = 5 * 60_000;
+export const ABANDONED_RUN_CATEGORY = "abandoned";
+
+export function generationDeadlineMs(value = process.env.AI_GENERATION_DEADLINE_MS): number {
+  const parsed = Number(value?.trim() || Number.NaN);
+  if (!Number.isFinite(parsed)) return DEFAULT_GENERATION_DEADLINE_MS;
+  return Math.min(MAX_GENERATION_DEADLINE_MS, Math.max(MIN_GENERATION_DEADLINE_MS, Math.floor(parsed)));
+}

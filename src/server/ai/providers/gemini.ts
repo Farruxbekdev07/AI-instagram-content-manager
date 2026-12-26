@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { generationDeadlineMs } from "../generation-limits";
 
 const responseSchema = z.object({
   candidates: z.array(z.object({ content: z.object({ parts: z.array(z.object({ text: z.string() })).min(1) }) })).min(1),
@@ -9,6 +10,10 @@ const MAX_RETRIES = 3;
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 const BASE_DELAY_MS = 500;
 const MAX_BACKOFF_MS = 8_000;
+const ATTEMPT_TIMEOUT_MS = 45_000;
+const MIN_ATTEMPT_MS = 1_000;
+/** Share of the deadline the primary model may use, leaving the rest for the fallback. */
+const PRIMARY_SHARE = 0.65;
 
 export class AiProviderError extends Error {
   constructor(input: { message: string; correlationId: string; stage: string; retryable?: boolean; httpStatus?: number; providerCode?: string; providerStatus?: string; modelId?: string; providerRole?: "primary" | "fallback"; attempt?: number; durationMs?: number }) {
@@ -86,7 +91,7 @@ function sleep(ms: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
-async function generateWithModel<T>(input: { system: string; prompt: string; schema: z.ZodType<T>; correlationId: string; model: string; providerRole: "primary" | "fallback" }): Promise<{ data: T; model: string; latencyMs: number }> {
+async function generateWithModel<T>(input: { system: string; prompt: string; schema: z.ZodType<T>; correlationId: string; model: string; providerRole: "primary" | "fallback"; deadlineAt: number }): Promise<{ data: T; model: string; latencyMs: number }> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new AiProviderError({ message: "AI generation is not configured. Add GEMINI_API_KEY on the server.", correlationId: input.correlationId, stage: "configuration" });
   if (!/^[a-zA-Z0-9._-]+$/.test(input.model)) throw new AiProviderError({ message: "The configured Gemini model name is invalid.", correlationId: input.correlationId, stage: "configuration", modelId: input.model });
@@ -97,11 +102,17 @@ async function generateWithModel<T>(input: { system: string; prompt: string; sch
   while (attempt <= MAX_RETRIES) {
     attempt += 1;
     const attemptStartedAt = Date.now();
+    const remainingMs = input.deadlineAt - attemptStartedAt;
+    if (remainingMs < MIN_ATTEMPT_MS) {
+      throw new AiProviderError({ message: "AI generation took too long. Please try again.", correlationId: input.correlationId, stage: "deadline", retryable: true, modelId: input.model, providerRole: input.providerRole, attempt, durationMs: attemptStartedAt - startedAt });
+    }
+    const signal = AbortSignal.timeout(Math.min(ATTEMPT_TIMEOUT_MS, remainingMs));
+    const fitsDeadline = (delayMs: number) => Date.now() + delayMs + MIN_ATTEMPT_MS <= input.deadlineAt;
     try {
       const response = await fetch(url, {
         method: "POST",
         cache: "no-store",
-        signal: AbortSignal.timeout(45_000),
+        signal,
         headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: input.system }] },
@@ -118,12 +129,13 @@ async function generateWithModel<T>(input: { system: string; prompt: string; sch
         const providerRequestId = safeCode(response.headers.get("x-goog-request-id") ?? response.headers.get("x-request-id"));
         const diagnosticMessage = publicHttpMessage(response.status);
         const durationMs = Date.now() - attemptStartedAt;
-        const event = retryable && attempt <= MAX_RETRIES ? "provider_retry" : "provider_http_error";
-        const retryAfterMs = boundedRetryAfterDelayMs(response.headers.get("retry-after"));
+        const delayMs = boundedRetryAfterDelayMs(response.headers.get("retry-after")) ?? backoffDelayMs(attempt);
+        const shouldRetry = retryable && attempt <= MAX_RETRIES && fitsDeadline(delayMs);
+        const event = shouldRetry ? "provider_retry" : "provider_http_error";
         logProviderAttempt({ correlationId: input.correlationId, modelId: input.model, providerRole: input.providerRole, attempt, httpStatus: response.status, geminiErrorStatus: providerStatus ?? null, sanitizedErrorMessage: diagnosticMessage, requestDurationMs: durationMs, outcome: "http_error" });
-        logSafeDiagnostic({ event, correlationId: input.correlationId, modelId: input.model, providerRole: input.providerRole, attempt, durationMs, httpStatus: response.status, providerCode, providerStatus, providerRequestId, providerErrorMessage: diagnosticMessage, ...(event === "provider_retry" ? { retryAfterMs: retryAfterMs ?? backoffDelayMs(attempt) } : {}) });
-        if (retryable && attempt <= MAX_RETRIES) {
-          await sleep(retryAfterMs ?? backoffDelayMs(attempt));
+        logSafeDiagnostic({ event, correlationId: input.correlationId, modelId: input.model, providerRole: input.providerRole, attempt, durationMs, httpStatus: response.status, providerCode, providerStatus, providerRequestId, providerErrorMessage: diagnosticMessage, ...(shouldRetry ? { retryAfterMs: delayMs } : {}) });
+        if (shouldRetry) {
+          await sleep(delayMs);
           continue;
         }
         throw new AiProviderError({ message: diagnosticMessage, correlationId: input.correlationId, stage: "provider_http", retryable, httpStatus: response.status, providerCode, providerStatus, modelId: input.model, providerRole: input.providerRole, attempt, durationMs: Date.now() - startedAt });
@@ -131,6 +143,7 @@ async function generateWithModel<T>(input: { system: string; prompt: string; sch
 
       let responseBody: unknown;
       try { responseBody = await response.json(); } catch {
+        if (signal.aborted) throw signal.reason; // timed out mid-body: handle as a transport timeout
         const message = "Gemini returned an unreadable response body.";
         logProviderAttempt({ correlationId: input.correlationId, modelId: input.model, providerRole: input.providerRole, attempt, httpStatus: response.status, geminiErrorStatus: null, sanitizedErrorMessage: message, requestDurationMs: Date.now() - attemptStartedAt, outcome: "invalid_response" });
         logSafeDiagnostic({ event: "provider_response_error", correlationId: input.correlationId, modelId: input.model, attempt, durationMs: Date.now() - attemptStartedAt, stage: "response_json", httpStatus: response.status, providerErrorMessage: message });
@@ -165,11 +178,12 @@ async function generateWithModel<T>(input: { system: string; prompt: string; sch
       const retryable = error instanceof Error && (error.name === "TimeoutError" || error.name === "TypeError");
       const diagnosticMessage = error instanceof Error && error.name === "TimeoutError" ? "The Gemini request timed out." : "Gemini could not be reached from the server.";
       const durationMs = Date.now() - attemptStartedAt;
-      const shouldRetry = retryable && attempt <= MAX_RETRIES;
+      const delayMs = backoffDelayMs(attempt);
+      const shouldRetry = retryable && attempt <= MAX_RETRIES && fitsDeadline(delayMs);
       logProviderAttempt({ correlationId: input.correlationId, modelId: input.model, providerRole: input.providerRole, attempt, httpStatus: null, geminiErrorStatus: null, sanitizedErrorMessage: diagnosticMessage, requestDurationMs: durationMs, outcome: "transport_error" });
-      logSafeDiagnostic({ event: shouldRetry ? "provider_retry" : "provider_transport_error", correlationId: input.correlationId, modelId: input.model, providerRole: input.providerRole, attempt, durationMs, stage: "transport", providerErrorMessage: diagnosticMessage, errorName: error instanceof Error ? error.name : "UnknownError", ...(shouldRetry ? { retryAfterMs: backoffDelayMs(attempt) } : {}) });
+      logSafeDiagnostic({ event: shouldRetry ? "provider_retry" : "provider_transport_error", correlationId: input.correlationId, modelId: input.model, providerRole: input.providerRole, attempt, durationMs, stage: "transport", providerErrorMessage: diagnosticMessage, errorName: error instanceof Error ? error.name : "UnknownError", ...(shouldRetry ? { retryAfterMs: delayMs } : {}) });
       if (shouldRetry) {
-        await sleep(backoffDelayMs(attempt));
+        await sleep(delayMs);
         continue;
       }
       throw new AiProviderError({ message: diagnosticMessage, correlationId: input.correlationId, stage: "transport", retryable, modelId: input.model, providerRole: input.providerRole, attempt, durationMs: Date.now() - startedAt });
@@ -183,10 +197,12 @@ export async function generateJson<T>(input: { system: string; prompt: string; s
   const primaryModel = process.env.AI_MODEL || "gemini-3.8-flash";
   const fallbackModel = process.env.AI_FALLBACK_MODEL?.trim() || "gemini-3.6-flash";
   const models = fallbackModel !== primaryModel ? [primaryModel, fallbackModel] : [primaryModel];
+  const startedAt = Date.now();
+  const budgetMs = generationDeadlineMs();
   let lastError: unknown;
   for (let index = 0; index < models.length; index += 1) {
     try {
-      const result = await generateWithModel({ ...input, model: models[index], providerRole: index === 0 ? "primary" : "fallback" });
+      const result = await generateWithModel({ ...input, model: models[index], providerRole: index === 0 ? "primary" : "fallback", deadlineAt: startedAt + (index === models.length - 1 ? budgetMs : Math.floor(budgetMs * PRIMARY_SHARE)) });
       if (index > 0) logSafeDiagnostic({ event: "provider_fallback_succeeded", correlationId: input.correlationId, modelId: result.model, providerRole: "fallback", primaryModel, durationMs: result.latencyMs });
       return result;
     } catch (error) {

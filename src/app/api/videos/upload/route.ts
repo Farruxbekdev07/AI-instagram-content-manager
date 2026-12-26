@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { logger } from "@/server/logger";
 import { cleanupExpiredVideoUploads } from "@/server/video-cleanup";
 import { chargeOversizedUpload, findPendingVideoAsset, markVideoUploaded, reserveVideoUpload, UPLOAD_RETRY_AFTER_SECONDS } from "@/server/video-repository";
 import { createPresignedObjectUrl, getObjectStorageConfig } from "@/server/video-storage";
@@ -74,6 +75,11 @@ export async function POST(request: Request) {
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Invalid video upload request." }, { status: 400 });
 
+  // Production stays closed until the real bucket has passed `npm run storage:verify`.
+  if (parsed.data.operation === "prepare" && process.env.NODE_ENV === "production" && process.env.VIDEO_UPLOADS_ENABLED !== "true") {
+    return NextResponse.json({ error: "Video uploads are not enabled yet." }, { status: 503 });
+  }
+
   try {
     const storage = getObjectStorageConfig();
     if (parsed.data.operation === "prepare") {
@@ -97,7 +103,10 @@ export async function POST(request: Request) {
       let outcome = await reserve();
       if (outcome === "storage_full") {
         // Abandoned uploads may be holding quota; release them without waiting for the cron job.
-        const released = await cleanupExpiredVideoUploads({ workspaceId: workspace.id, batchSize: 20 }).catch(() => null);
+        const released = await cleanupExpiredVideoUploads({ workspaceId: workspace.id, batchSize: 20 }).catch((error: unknown) => {
+          logger.error("video_quota_release_failed", error, { workspaceId: workspace.id });
+          return null;
+        });
         if (released?.deleted) outcome = await reserve();
       }
       if (outcome === "rate_limited") {
@@ -122,9 +131,10 @@ export async function POST(request: Request) {
     if (head.ok && Number.isSafeInteger(sizeBytes) && sizeBytes > asset.sizeBytes) {
       // Only possible if storage ignored the signed length. Count what is really
       // stored; the row stays pending, so it can never be downloaded and cleanup removes it.
-      console.error("[video-upload]", JSON.stringify({ event: "oversized_object", workspaceId: workspace.id, assetId: asset.id }));
+      logger.error("video_upload_oversized_object", undefined, { workspaceId: workspace.id, assetId: asset.id });
       await chargeOversizedUpload(workspace.id, asset.id, sizeBytes);
     }
+    if (!head.ok) logger.warn("video_upload_head_rejected", { assetId: asset.id, status: head.status });
     if (!head.ok || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes !== asset.sizeBytes || sizeBytes > maxBytes || contentType !== asset.contentType || !(asset.contentType in accepted)) {
       return NextResponse.json({ error: "The uploaded file could not be verified." }, { status: 400 });
     }
@@ -143,6 +153,7 @@ export async function POST(request: Request) {
       signal: AbortSignal.timeout(10000),
     });
     if (!signatureResponse.ok || !signatureResponse.body) {
+      logger.warn("video_upload_signature_read_rejected", { assetId: asset.id, status: signatureResponse.status });
       return NextResponse.json({ error: "The uploaded file signature could not be verified." }, { status: 400 });
     }
 
@@ -167,9 +178,10 @@ export async function POST(request: Request) {
     }
 
     const updated = await markVideoUploaded({ workspaceId: workspace.id, assetId: asset.id, sizeBytes, contentType });
-    if (!updated) return NextResponse.json({ error: "Upload has already been completed." }, { status: 409 });
+    if (!updated) return NextResponse.json({ error: "Upload is no longer pending." }, { status: 409 });
     return NextResponse.json({ assetId: updated.id, status: updated.status });
-  } catch {
+  } catch (error) {
+    logger.error("video_upload_failed", error, { workspaceId: workspace.id, operation: parsed.data.operation });
     return NextResponse.json({ error: "Video storage is unavailable or not configured." }, { status: 503 });
   }
 }

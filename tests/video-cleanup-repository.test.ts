@@ -45,6 +45,7 @@ describe("video cleanup repository state transitions", () => {
       "asset-1",
       "failed",
       "expired_pending_upload_cleanup",
+      "user_requested_deletion",
     ]);
   });
 

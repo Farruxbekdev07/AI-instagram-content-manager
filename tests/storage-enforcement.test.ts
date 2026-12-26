@@ -31,4 +31,12 @@ describe.skipIf(!enabled)("object storage enforces signed upload constraints", (
     expect((await put(declared)).ok).toBe(true);
     expect((await put(declared)).status).toBe(412);
   });
+
+  it("deletes the object, and tolerates deleting it again", async () => {
+    const remove = () => fetch(url("DELETE"), { method: "DELETE" });
+    expect((await remove()).ok).toBe(true);
+    expect((await fetch(url("HEAD"), { method: "HEAD" })).status).toBe(404);
+    const again = await remove();
+    expect(again.ok || again.status === 404).toBe(true);
+  });
 });

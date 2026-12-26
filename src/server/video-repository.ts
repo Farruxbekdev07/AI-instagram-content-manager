@@ -1,9 +1,16 @@
 import "server-only";
-import { and, count, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { getDb } from "./db/client";
 import { videoAssets } from "./db/schema";
 
 const cleanupMarker = "expired_pending_upload_cleanup";
+const deletionMarker = "user_requested_deletion";
+/** A `failed` row with one of these is waiting for its object to be removed. */
+const removalMarkers = [cleanupMarker, deletionMarker];
+
+export function isAwaitingRemoval(asset: { status: string; processingError: string | null }) {
+  return asset.status === "failed" && removalMarkers.includes(asset.processingError ?? "");
+}
 
 export const WORKSPACE_STORAGE_LIMIT_BYTES = 5 * 1024 ** 3;
 const uploadWindowMs = 10 * 60 * 1000;
@@ -96,24 +103,38 @@ export async function claimExpiredPendingVideoAsset(assetId: string, cutoff: Dat
   return asset ?? null;
 }
 
-/** Returns previously claimed assets whose object deletion needs retrying. */
-export function listVideoAssetsAwaitingCleanup(limit = 100, workspaceId?: string) {
+/**
+ * Marks an asset of this workspace as deleted by its owner, whatever its status.
+ * A marked asset can no longer be completed or downloaded. Safe to repeat.
+ */
+export async function markVideoAssetForDeletion(workspaceId: string, assetId: string) {
+  const [asset] = await getDb()
+    .update(videoAssets)
+    .set({ status: "failed", processingError: deletionMarker })
+    .where(and(eq(videoAssets.workspaceId, workspaceId), eq(videoAssets.id, assetId)))
+    .returning({ id: videoAssets.id, storageKey: videoAssets.storageKey, createdAt: videoAssets.createdAt });
+  return asset ?? null;
+}
+
+/** Returns claimed or deleted assets, created before the cutoff, whose object still has to be removed. */
+export function listVideoAssetsAwaitingCleanup(createdBefore: Date, limit = 100, workspaceId?: string) {
   return getDb()
     .select({ id: videoAssets.id, storageKey: videoAssets.storageKey })
     .from(videoAssets)
-    .where(and(eq(videoAssets.status, "failed"), eq(videoAssets.processingError, cleanupMarker), workspaceId ? eq(videoAssets.workspaceId, workspaceId) : undefined))
+    .where(and(eq(videoAssets.status, "failed"), inArray(videoAssets.processingError, removalMarkers), lt(videoAssets.createdAt, createdBefore), workspaceId ? eq(videoAssets.workspaceId, workspaceId) : undefined))
     .orderBy(videoAssets.createdAt)
     .limit(limit);
 }
 
 /** Delete the row only after its storage object has been deleted (or was absent). */
-export async function deleteCleanedVideoAsset(assetId: string) {
+export async function deleteCleanedVideoAsset(assetId: string, workspaceId?: string) {
   const [deleted] = await getDb()
     .delete(videoAssets)
     .where(and(
       eq(videoAssets.id, assetId),
       eq(videoAssets.status, "failed"),
-      eq(videoAssets.processingError, cleanupMarker),
+      inArray(videoAssets.processingError, removalMarkers),
+      workspaceId ? eq(videoAssets.workspaceId, workspaceId) : undefined,
     ))
     .returning({ id: videoAssets.id });
   return Boolean(deleted);

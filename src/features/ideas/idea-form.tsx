@@ -1,17 +1,23 @@
 "use client";
 
-import { useActionState } from "react";
+import { useEffect, useRef } from "react";
 import type { ContentIdea } from "@/server/db/schema";
-import { idleActionState } from "@/features/forms/action-state";
+import { usePreservedActionForm } from "@/features/forms/preserved-action-form";
 import { saveIdeaAction } from "./actions";
 
 const inputClass = "mt-1 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-brand";
 
 export function IdeaForm({ idea, compact = false }: { idea?: ContentIdea; compact?: boolean }) {
-  const [state, action, pending] = useActionState(saveIdeaAction, idleActionState);
+  const { state, pending, formProps } = usePreservedActionForm(saveIdeaAction);
+  const formRef = useRef<HTMLFormElement>(null);
+  const isNew = !idea;
+  // A successfully added idea clears the "new idea" form; a failure never does.
+  useEffect(() => {
+    if (isNew && state.status === "success") formRef.current?.reset();
+  }, [isNew, state]);
 
   return (
-    <form action={action} className="space-y-4">
+    <form ref={formRef} key={idea ? String(idea.updatedAt) : "new"} {...formProps} className="space-y-4">
       <input type="hidden" name="id" value={idea?.id ?? ""} />
       <label className="block text-sm font-medium">Title<input className={inputClass} name="title" required maxLength={140} defaultValue={idea?.title ?? ""} placeholder="A useful content idea" /></label>
       {state.fieldErrors?.title?.[0] && <p className="text-xs text-red-600">{state.fieldErrors.title[0]}</p>}

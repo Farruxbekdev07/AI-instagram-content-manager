@@ -1,20 +1,21 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import type { ContentDraft, ContentIdea } from "@/server/db/schema";
-import { idleActionState } from "@/features/forms/action-state";
+import { usePreservedActionForm } from "@/features/forms/preserved-action-form";
 import { saveDraftAction } from "./actions";
 
 const fieldClass = "mt-1 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-brand";
 
 export function DraftForm({ draft, ideas, defaultText, initialType, generationRunId, sourceIdeaId }: { draft?: ContentDraft; ideas: ContentIdea[]; defaultText?: string; initialType?: string; generationRunId?: string; sourceIdeaId?: string }) {
   const router = useRouter();
-  const [state, action, pending] = useActionState(saveDraftAction, idleActionState);
+  const { state, pending, formProps } = usePreservedActionForm(saveDraftAction);
   useEffect(() => { if (state.redirectTo) router.replace(state.redirectTo); }, [router, state.redirectTo]);
 
   return (
-    <form action={action} className="space-y-5 rounded-2xl border border-line bg-white p-6 shadow-panel">
+    // Remount only when the stored draft changes, so fields pick up the saved or restored values.
+    <form key={draft ? String(draft.updatedAt) : "new"} {...formProps} className="space-y-5 rounded-2xl border border-line bg-white p-6 shadow-panel">
       <input type="hidden" name="id" value={draft?.id ?? ""} />
       <input type="hidden" name="generationRunId" value={draft?.generationRunId ?? generationRunId ?? ""} />
       <label className="block text-sm font-medium">Title<input className={fieldClass} name="title" required maxLength={160} defaultValue={draft?.title ?? ""} placeholder="Draft title" /></label>

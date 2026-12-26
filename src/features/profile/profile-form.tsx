@@ -1,7 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
-import { idleActionState } from "@/features/forms/action-state";
+import { usePreservedActionForm } from "@/features/forms/preserved-action-form";
 import { saveCreatorProfileAction } from "./actions";
 import type { CreatorProfile } from "@/server/db/schema";
 
@@ -10,10 +9,10 @@ const formats = ["reel", "carousel", "post", "story"] as const;
 const fieldClass = "mt-1 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-brand";
 
 export function ProfileForm({ profile }: { profile: CreatorProfile }) {
-  const [state, action, pending] = useActionState(saveCreatorProfileAction, idleActionState);
+  const { state, pending, formProps } = usePreservedActionForm(saveCreatorProfileAction);
 
   return (
-    <form action={action} className="space-y-6 rounded-2xl border border-line bg-white p-6 shadow-panel">
+    <form key={String(profile.updatedAt)} {...formProps} className="space-y-6 rounded-2xl border border-line bg-white p-6 shadow-panel">
       <TextField name="niche" label="Niche" defaultValue={profile.niche} error={state.fieldErrors?.niche?.[0]} placeholder="e.g. home cooking" />
       <TextArea name="subNiches" label="Sub-niches" hint="One per line" defaultValue={profile.subNiches.join("\n")} />
       <TextArea name="targetAudienceDescription" label="Target audience" hint="Who do you create content for?" defaultValue={profile.targetAudience.description} error={state.fieldErrors?.targetAudience?.[0]} />

@@ -1,11 +1,13 @@
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import type { ProvisionedWorkspace } from "./workspace-provisioning";
 import { getDb } from "./db/client";
 import { DrizzleProvisioningRepository } from "./workspace-provisioning-repository";
 import { provisionWorkspace } from "./workspace-provisioning";
 
-async function getAuthenticatedWorkspace(): Promise<ProvisionedWorkspace | null> {
+/** Cached per render, so a layout and its page provision (Clerk call and transaction) only once. */
+const getAuthenticatedWorkspace = cache(async (): Promise<ProvisionedWorkspace | null> => {
   const session = await auth();
   if (!session.userId) return null;
 
@@ -25,7 +27,7 @@ async function getAuthenticatedWorkspace(): Promise<ProvisionedWorkspace | null>
     name,
     avatarUrl: clerkUser.imageUrl || null,
   });
-}
+});
 
 /** Resolves a signed-in workspace for pages and redirects anonymous users. */
 export async function resolveWorkspaceContext(): Promise<ProvisionedWorkspace> {

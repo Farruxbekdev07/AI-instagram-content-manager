@@ -53,6 +53,8 @@ M1 does not call AI or Meta, upload files, or run background jobs. `generation_r
 ## Operations
 - `/api/cron/cleanup-video-assets`: `GET` or `POST` with `Authorization: Bearer <CRON_SECRET>`.
 - `/api/health`: public; returns `ok` or `unavailable` (database reachability only).
+- Security headers are set in `next.config.ts` (framing, MIME sniffing, referrer, permissions, HSTS). A script Content-Security-Policy is not set yet; it needs testing with Clerk.
+- AI prompts carry only creator-preference and idea text fields, never database IDs.
 - `src/server/logger.ts`: JSON lines with event, IDs, error class and code. Messages and stacks are omitted on purpose. No external log or alert service is connected.
 
 ## Failure handling

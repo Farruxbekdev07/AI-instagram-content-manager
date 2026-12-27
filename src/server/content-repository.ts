@@ -177,7 +177,8 @@ export class DrizzleContentRepository implements WorkspaceContentRepository {
           workspaceId,
           creatorProfileId: original.creatorProfileId,
           sourceIdeaId: original.sourceIdeaId,
-          title: `Copy of ${original.title}`,
+          // Stays within the editor's title limit, or the copy could not be saved.
+          title: `Copy of ${original.title}`.slice(0, 160),
           draftType: original.draftType,
           body: original.body,
           status: "draft",

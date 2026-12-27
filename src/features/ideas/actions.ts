@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { fieldErrorsFromZod, idleActionState, type FormActionState } from "@/features/forms/action-state";
 import { DrizzleContentRepository } from "@/server/content-repository";
@@ -80,13 +80,15 @@ const generatedIdeaSchema = z.object({
   callToAction: z.string().trim().min(2).max(300), rationale: z.string().trim().min(3).max(800),
 });
 
-export async function saveGeneratedIdeaAction(formData: FormData): Promise<void> {
+const notSaved: FormActionState = { status: "error", message: "This idea could not be saved. Generate again and retry." };
+
+export async function saveGeneratedIdeaAction(formData: FormData): Promise<FormActionState> {
   const raw = formData.get("idea");
-  if (typeof raw !== "string" || raw.length > 12000) return;
+  if (typeof raw !== "string" || raw.length > 12000) return notSaved;
   let decoded: unknown;
-  try { decoded = JSON.parse(raw); } catch { return; }
+  try { decoded = JSON.parse(raw); } catch { return notSaved; }
   const parsed = generatedIdeaSchema.safeParse(decoded);
-  if (!parsed.success) return;
+  if (!parsed.success) return notSaved;
   const { workspace } = await resolveWorkspaceContext();
   const { generationRunId, ...idea } = parsed.data;
   const db = getDb();
@@ -100,10 +102,22 @@ export async function saveGeneratedIdeaAction(formData: FormData): Promise<void>
       eq(generationRuns.status, "succeeded"),
     ))
     .limit(1);
-  if (!run) return;
-  await db.insert(contentIdeas).values({ workspaceId: workspace.id, generationRunId, ...idea });
+  if (!run) return notSaved;
+  await db.transaction(async (tx) => {
+    // Serialises double submits so one generated idea is stored once.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`idea:${generationRunId}`}, 0))`);
+    const [existing] = await tx.select({ id: contentIdeas.id }).from(contentIdeas).where(and(
+      eq(contentIdeas.workspaceId, workspace.id),
+      eq(contentIdeas.generationRunId, generationRunId),
+      eq(contentIdeas.title, idea.title),
+    )).limit(1);
+    if (existing) return;
+    const [profile] = await tx.select({ id: creatorProfiles.id }).from(creatorProfiles).where(eq(creatorProfiles.workspaceId, workspace.id)).limit(1);
+    await tx.insert(contentIdeas).values({ workspaceId: workspace.id, creatorProfileId: profile?.id ?? null, generationRunId, ...idea });
+  });
   revalidatePath("/ideas");
   revalidatePath("/dashboard");
+  return { status: "success", message: "Saved." };
 }
 
 export async function deleteIdeaAction(formData: FormData): Promise<void> {

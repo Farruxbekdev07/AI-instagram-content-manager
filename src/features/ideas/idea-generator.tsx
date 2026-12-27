@@ -35,9 +35,8 @@ export function IdeaGenerator() {
 // A thrown save must not reach the error boundary and discard the generated ideas.
 function SaveGeneratedIdeaForm({ payload }: { payload: string }) {
   const save = useCallback(async (_previous: FormActionState, formData: FormData): Promise<FormActionState> => {
-    await saveGeneratedIdeaAction(formData);
-    return { status: "idle" };
+    return saveGeneratedIdeaAction(formData);
   }, []);
   const { state, pending, formProps } = usePreservedActionForm(save);
-  return <form {...formProps}><input type="hidden" name="idea" value={payload} /><button disabled={pending} className="shrink-0 rounded-lg bg-ink px-3 py-2 text-xs font-medium text-white disabled:opacity-60">Save idea</button>{state.message && <p role="status" className="mt-1 text-xs text-red-600">{state.message}</p>}</form>;
+  return <form {...formProps}><input type="hidden" name="idea" value={payload} /><button disabled={pending || state.status === "success"} className="shrink-0 rounded-lg bg-ink px-3 py-2 text-xs font-medium text-white disabled:opacity-60">Save idea</button>{state.message && <p role="status" className={`mt-1 text-xs ${state.status === "error" ? "text-red-600" : "text-emerald-700"}`}>{state.message}</p>}</form>;
 }

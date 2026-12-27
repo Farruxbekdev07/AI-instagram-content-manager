@@ -67,7 +67,12 @@ describe("workspace-protected server actions", () => {
           }),
         }),
       }),
-      insert: () => ({ values: mocks.inserted }),
+      // Inside the save transaction: no earlier copy of the idea and no profile.
+      transaction: async (operation: (tx: unknown) => unknown) => operation({
+        execute: async () => undefined,
+        select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }),
+        insert: () => ({ values: mocks.inserted }),
+      }),
     };
     mocks.getDb.mockReturnValue(db);
   });

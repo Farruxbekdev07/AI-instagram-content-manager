@@ -7,6 +7,10 @@ const clerk = vi.hoisted(() => ({
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: clerk.auth, currentUser: clerk.currentUser }));
+const deletion = vi.hoisted(() => ({ findPendingDeletion: vi.fn() }));
+vi.mock("@/server/account-deletion", () => deletion);
+vi.mock("@/server/db/client", () => ({ getDb: () => ({}) }));
+vi.mock("@/server/workspace-provisioning", () => ({ provisionWorkspace: async () => ({ workspace: { id: "ws" }, user: { id: "u" } }) }));
 vi.mock("next/navigation", () => ({ redirect: clerk.redirect }));
 
 import { resolveApiWorkspaceContext, resolveWorkspaceContext } from "@/server/workspace-context";
@@ -45,4 +49,12 @@ describe("workspace authentication boundary", () => {
     expect(clerk.redirect).not.toHaveBeenCalled();
   });
 
+  it("locks an account awaiting deletion out of pages and APIs", async () => {
+    clerk.auth.mockResolvedValue({ userId: "user_session" });
+    clerk.currentUser.mockResolvedValue({ id: "user_session", primaryEmailAddressId: "e", emailAddresses: [{ id: "e", emailAddress: "a@example.test" }] });
+    deletion.findPendingDeletion.mockResolvedValue({ purgeAfter: new Date(), restorable: true });
+
+    await expect(resolveWorkspaceContext()).rejects.toThrow("redirect:/account/deletion");
+    await expect(resolveApiWorkspaceContext()).resolves.toBeNull();
+  });
 });

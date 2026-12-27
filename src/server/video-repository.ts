@@ -52,8 +52,8 @@ export async function chargeOversizedUpload(workspaceId: string, assetId: string
     .where(and(eq(videoAssets.workspaceId, workspaceId), eq(videoAssets.id, assetId), eq(videoAssets.status, "pending"), lt(videoAssets.sizeBytes, Math.min(actualBytes, maxStoredSize))));
 }
 
-export function listVideoAssets(workspaceId: string) {
-  return getDb().select().from(videoAssets).where(eq(videoAssets.workspaceId, workspaceId)).orderBy(desc(videoAssets.createdAt));
+export function listVideoAssets(workspaceId: string, { limit = 100, offset = 0 }: { limit?: number; offset?: number } = {}) {
+  return getDb().select().from(videoAssets).where(eq(videoAssets.workspaceId, workspaceId)).orderBy(desc(videoAssets.createdAt), desc(videoAssets.id)).limit(limit).offset(offset);
 }
 
 export function findPendingVideoAsset(workspaceId: string, assetId: string) {
@@ -114,6 +114,11 @@ export async function markVideoAssetForDeletion(workspaceId: string, assetId: st
     .where(and(eq(videoAssets.workspaceId, workspaceId), eq(videoAssets.id, assetId)))
     .returning({ id: videoAssets.id, storageKey: videoAssets.storageKey, createdAt: videoAssets.createdAt });
   return asset ?? null;
+}
+
+/** Marks every asset of a workspace whose account is being purged. */
+export async function markAllVideoAssetsForDeletion(workspaceId: string) {
+  await getDb().update(videoAssets).set({ status: "failed", processingError: deletionMarker }).where(eq(videoAssets.workspaceId, workspaceId));
 }
 
 /** Returns claimed or deleted assets, created before the cutoff, whose object still has to be removed. */

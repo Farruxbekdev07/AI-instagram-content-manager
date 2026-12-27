@@ -2,6 +2,8 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { logger } from "@/server/logger";
 import { cleanupExpiredVideoUploads } from "@/server/video-cleanup";
+import { purgeDueAccounts } from "@/server/account-purge";
+import { pruneRateLimits } from "@/server/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,14 +31,21 @@ async function handle(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  try {
-    const summary = await cleanupExpiredVideoUploads();
-    logger.info("video_cleanup_finished", summary);
-    return NextResponse.json(summary, { headers: { "Cache-Control": "no-store" } });
-  } catch (error) {
-    logger.error("video_cleanup_failed", error);
-    return NextResponse.json({ error: "Video cleanup failed; retry the job later." }, { status: 500 });
-  }
+  // Each task runs even if another fails, for example when storage is not configured.
+  const run = async <T,>(event: string, task: () => Promise<T>) => {
+    try {
+      return await task();
+    } catch (error) {
+      logger.error(event, error);
+      return null;
+    }
+  };
+  const accounts = await run("account_purge_job_failed", () => purgeDueAccounts());
+  await run("rate_limit_prune_failed", () => pruneRateLimits());
+  const videos = await run("video_cleanup_failed", () => cleanupExpiredVideoUploads());
+  if (!videos || !accounts) return NextResponse.json({ error: "Cleanup job failed; retry it later." }, { status: 500 });
+  logger.info("cleanup_finished", { ...videos, accountsDue: accounts.due, accountsPurged: accounts.purged, accountsPending: accounts.pending, accountsFailed: accounts.failed });
+  return NextResponse.json({ ...videos, accounts }, { headers: { "Cache-Control": "no-store" } });
 }
 
 // Some schedulers (Vercel Cron among them) can only send GET. Both methods require the bearer secret.

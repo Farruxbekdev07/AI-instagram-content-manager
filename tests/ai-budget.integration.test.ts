@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateContent } from "@/server/ai/content-generator";
-import { AiBudgetError, createUsageMeter } from "@/server/ai/spending";
+import { AiBudgetError, AiDuplicateUsageError, createUsageMeter, settleUsage } from "@/server/ai/spending";
 import { getDb } from "@/server/db/client";
-import { aiUsage, generationRuns, workspaces } from "@/server/db/schema";
+import { aiUsage, aiUsageUnits, generationRuns, workspaces } from "@/server/db/schema";
 
 const profile = { niche: "", targetAudience: { description: "", painPoints: [] }, goals: [], language: "English", tone: "Friendly", preferredFormats: [], constraints: [] };
 const content = { hook: "Hook", body: "Body text", callToAction: "Save it", hashtags: [] };
@@ -81,9 +81,68 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("global AI budget", () => {
     // Each reservation is 1000 x 1 + 1000 x 2 = 3000 micro-dollars; the limit fits three.
     vi.stubEnv("AI_GLOBAL_DAILY_BUDGET_USD", "0.01");
     const ids = await Promise.all(Array.from({ length: 8 }, () => createWorkspace()));
-    const results = await Promise.allSettled(ids.map((workspaceId) => createUsageMeter({ workspaceId, runId: randomUUID() }).meter.reserve({ model: "test-primary", inputTokenBound: 1000, maxOutputTokens: 1000 })));
+    const results = await Promise.allSettled(ids.map((workspaceId) => createUsageMeter({ workspaceId, runId: randomUUID() }).meter.reserve({ provider: "gemini", model: "test-primary", bound: { inputTokens: 1000, outputTokens: 1000 } })));
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(3);
     const rows = await getDb().select().from(aiUsage);
     expect(rows.reduce((total, row) => total + (row.costMicros ?? 0), 0)).toBe(9000);
+  });
+
+  it("refuses to reserve the same call twice", async () => {
+    const workspaceId = await createWorkspace();
+    const { meter } = createUsageMeter({ workspaceId, runId: randomUUID() });
+    const call = { provider: "gemini", model: "test-primary", bound: { inputTokens: 10, outputTokens: 10 }, operationKey: "call:1" };
+    await meter.reserve(call);
+    await expect(meter.reserve(call)).rejects.toBeInstanceOf(AiDuplicateUsageError);
+    expect(await usage(workspaceId)).toHaveLength(1);
+  });
+
+  it("meters non-token units, settles once and releases", async () => {
+    vi.stubEnv("AI_GLOBAL_DAILY_BUDGET_USD", "10");
+    vi.stubEnv("AI_MODEL_PRICES", JSON.stringify({ "test-video": { videoSecond: 0.1, image: 0.04 } }));
+    const workspaceId = await createWorkspace();
+    const { meter, summary } = createUsageMeter({ workspaceId, runId: randomUUID() });
+    const call = { provider: "other", model: "test-video" };
+    const settle = await meter.reserve({ ...call, bound: { videoSeconds: 10, images: 1 } });
+    const [held] = await usage(workspaceId);
+    expect(held).toMatchObject({ costMicros: 1_040_000, outcome: "reserved" });
+
+    // The price in force at reservation applies, even if the setting changes before settlement.
+    vi.stubEnv("AI_MODEL_PRICES", JSON.stringify({ "test-video": { videoSecond: 9 } }));
+    await settle({ kind: "actual", units: { videoSeconds: 4 } });
+    await settle({ kind: "actual", units: { videoSeconds: 4 } });
+    expect(await settleUsage({ workspaceId, id: held.id, usage: { kind: "none" } })).toMatchObject({ applied: false });
+    expect(await usage(workspaceId)).toMatchObject([{ costMicros: 400_000, outcome: "billed" }]);
+    expect(summary().estimatedCost).toBe("0.400000");
+    const units = await getDb().select().from(aiUsageUnits).where(eq(aiUsageUnits.usageId, held.id));
+    expect(units.map((row) => [row.unit, row.quantity]).sort()).toEqual([["images", 0], ["videoSeconds", 4]]);
+
+    vi.stubEnv("AI_MODEL_PRICES", JSON.stringify({ "test-video": { videoSecond: 0.1 } }));
+    const release = await meter.reserve({ ...call, bound: { videoSeconds: 10 } });
+    await release({ kind: "none" });
+    expect((await usage(workspaceId)).map((row) => row.costMicros).sort()).toEqual([0, 400_000]);
+  });
+
+  it("does not let another workspace settle a reservation", async () => {
+    const workspaceId = await createWorkspace();
+    await createUsageMeter({ workspaceId, runId: randomUUID() }).meter.reserve({ provider: "gemini", model: "test-primary", bound: { inputTokens: 10 } });
+    const [held] = await usage(workspaceId);
+    expect(await settleUsage({ workspaceId: await createWorkspace(), id: held.id, usage: { kind: "none" } })).toMatchObject({ applied: false });
+    expect(await usage(workspaceId)).toMatchObject([{ outcome: "reserved" }]);
+  });
+
+  it("fails closed when a billed unit has no price", async () => {
+    vi.stubEnv("AI_GLOBAL_DAILY_BUDGET_USD", "10");
+    const { meter } = createUsageMeter({ workspaceId: await createWorkspace(), runId: randomUUID() });
+    await expect(meter.reserve({ provider: "gemini", model: "test-primary", bound: { inputTokens: 1, images: 1 } })).rejects.toBeInstanceOf(AiBudgetError);
+  });
+
+  it("records the route, fallback, prompt version and quality status on the run", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(answer("not json")).mockResolvedValueOnce(answer(JSON.stringify(content))));
+    const workspaceId = await createWorkspace();
+    await generate(workspaceId);
+    expect(await run(workspaceId)).toMatchObject({
+      status: "succeeded", provider: "gemini", model: "test-fallback", promptVersion: "content-v2", outputSchemaVersion: "m2-v1",
+      metadata: { routing: { mode: "auto", reason: "operator_configured", selected: "gemini:test-fallback", fallback: { from: "gemini:test-primary", errorStage: "json_parse", downgrade: "unknown" } }, quality: { semantic: "not_evaluated" } },
+    });
   });
 });

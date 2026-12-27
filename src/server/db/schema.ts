@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
-  bigint,
+  bigint, doublePrecision,
   check,
   foreignKey,
   index,
@@ -291,6 +291,21 @@ export const aiUsage = pgTable(
     index("ai_usage_created_idx").on(table.createdAt),
     index("ai_usage_run_idx").on(table.runId),
     check("ai_usage_nonnegative", sql`coalesce(${table.costMicros}, 0) >= 0 and coalesce(${table.inputTokens}, 0) >= 0 and coalesce(${table.outputTokens}, 0) >= 0`),
+  ],
+);
+
+/** Billable units other than tokens (images, seconds, characters) of one `ai_usage` row. */
+export const aiUsageUnits = pgTable(
+  "ai_usage_units",
+  {
+    usageId: uuid("usage_id").notNull(),
+    unit: text("unit").notNull(),
+    quantity: doublePrecision("quantity").notNull(),
+    unitPriceMicros: doublePrecision("unit_price_micros"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.usageId, table.unit], name: "ai_usage_units_pk" }),
+    check("ai_usage_units_nonnegative", sql`${table.quantity} >= 0 and coalesce(${table.unitPriceMicros}, 0) >= 0`),
   ],
 );
 

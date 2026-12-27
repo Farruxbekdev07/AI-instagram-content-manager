@@ -27,6 +27,8 @@ Use UUID primary keys, UTC timestamps, and workspace ownership. The M1 source of
 - **account_deletions:** request, recovery deadline, cancellation and purge dates; one open request per user
 - **rate_limit_counters:** fixed-window write counters
 
+`drizzle/0003_ai_usage_units.sql` adds **ai_usage_units**: non-token units of a provider call (quantity and the unit price fixed at reservation). It is written only for calls that bill such units.
+
 They have no foreign keys, so records survive an account purge. The migration only adds tables. Until it is applied the app runs without account deletion and write limits, and a configured AI budget blocks generation.
 
 Wallet, payment, catalog, provider, and job tables do not exist yet.

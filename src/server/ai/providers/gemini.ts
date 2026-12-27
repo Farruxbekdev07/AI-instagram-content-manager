@@ -1,7 +1,10 @@
 import "server-only";
 import { z } from "zod";
-import { generationDeadlineMs } from "../generation-limits";
-import type { CallUsage, UsageMeter } from "../spending";
+import { logSafeDiagnostic } from "../core/diagnostics";
+import { AiProviderError } from "../core/errors";
+import type { CallUsage, ProviderAdapter, StructuredRequest, StructuredResult } from "../core/types";
+
+export { AiProviderError };
 
 const responseSchema = z.object({
   candidates: z.array(z.object({ content: z.object({ parts: z.array(z.object({ text: z.string() })).min(1) }) })).min(1),
@@ -18,7 +21,6 @@ const blockedSchema = z.union([
   z.object({ promptFeedback: z.object({ blockReason: z.string() }) }),
   z.object({ candidates: z.array(z.object({ finishReason: z.enum(["SAFETY", "RECITATION", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"]) })).min(1) }),
 ]);
-const DEFAULT_MAX_OUTPUT_TOKENS = 4096;
 
 const MAX_RETRIES = 3;
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
@@ -26,38 +28,6 @@ const BASE_DELAY_MS = 500;
 const MAX_BACKOFF_MS = 8_000;
 const ATTEMPT_TIMEOUT_MS = 45_000;
 const MIN_ATTEMPT_MS = 1_000;
-/** Share of the deadline the primary model may use, leaving the rest for the fallback. */
-const PRIMARY_SHARE = 0.65;
-
-export class AiProviderError extends Error {
-  constructor(input: { message: string; correlationId: string; stage: string; retryable?: boolean; httpStatus?: number; providerCode?: string; providerStatus?: string; modelId?: string; providerRole?: "primary" | "fallback"; attempt?: number; durationMs?: number; fallbackEligible?: boolean }) {
-    super(input.message);
-    this.fallbackEligible = input.fallbackEligible ?? false;
-    this.name = "AiProviderError";
-    this.correlationId = input.correlationId;
-    this.stage = input.stage;
-    this.retryable = input.retryable ?? false;
-    this.httpStatus = input.httpStatus;
-    this.providerCode = input.providerCode;
-    this.providerStatus = input.providerStatus;
-    this.modelId = input.modelId;
-    this.providerRole = input.providerRole;
-    this.attempt = input.attempt;
-    this.durationMs = input.durationMs;
-  }
-  readonly correlationId: string;
-  readonly stage: string;
-  readonly retryable: boolean;
-  readonly httpStatus?: number;
-  readonly providerCode?: string;
-  readonly providerStatus?: string;
-  readonly modelId?: string;
-  readonly providerRole?: "primary" | "fallback";
-  readonly attempt?: number;
-  readonly durationMs?: number;
-  /** The model answered unusably; another model may do better. */
-  readonly fallbackEligible: boolean;
-}
 
 function safeCode(value: unknown): string | undefined {
   if (typeof value === "number" && Number.isInteger(value) && value >= 100 && value <= 599) return String(value);
@@ -76,10 +46,6 @@ function publicHttpMessage(status: number): string {
   if (status === 504) return "Gemini took too long to respond. Please try again shortly.";
   if (status === 408) return "Gemini did not complete the request in time.";
   return `Gemini returned HTTP ${status}.`;
-}
-
-function logSafeDiagnostic(details: Record<string, unknown>) {
-  console.error("[ai-generation]", JSON.stringify(details));
 }
 
 function logProviderAttempt(input: { correlationId: string; modelId: string; providerRole: "primary" | "fallback"; attempt: number; httpStatus: number | null; geminiErrorStatus: string | null; sanitizedErrorMessage: string | null; requestDurationMs: number; outcome: string }) {
@@ -108,7 +74,7 @@ function sleep(ms: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
-async function generateWithModel<T>(input: { system: string; prompt: string; schema: z.ZodType<T>; correlationId: string; model: string; providerRole: "primary" | "fallback"; deadlineAt: number; maxOutputTokens: number; meter?: UsageMeter }): Promise<{ data: T; model: string; latencyMs: number }> {
+async function generateWithModel<T>(input: StructuredRequest<T>): Promise<StructuredResult<T>> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new AiProviderError({ message: "AI generation is not configured. Add GEMINI_API_KEY on the server.", correlationId: input.correlationId, stage: "configuration" });
   if (!/^[a-zA-Z0-9._-]+$/.test(input.model)) throw new AiProviderError({ message: "The configured Gemini model name is invalid.", correlationId: input.correlationId, stage: "configuration", modelId: input.model });
@@ -125,7 +91,7 @@ async function generateWithModel<T>(input: { system: string; prompt: string; sch
     }
     // Outside the try below: a budget refusal must not be mistaken for a transport error.
     // A token is at least one byte, so the byte length bounds the input tokens.
-    const settleReservation = await input.meter?.reserve({ model: input.model, inputTokenBound: Buffer.byteLength(input.system) + Buffer.byteLength(input.prompt), maxOutputTokens: input.maxOutputTokens });
+    const settleReservation = await input.meter?.reserve({ provider: "gemini", model: input.model, operationKey: `${input.model}:${attempt}`, bound: { inputTokens: Buffer.byteLength(input.system) + Buffer.byteLength(input.prompt), outputTokens: input.maxOutputTokens } });
     let settled = false;
     const settle = async (usage: CallUsage) => {
       if (settled) return;
@@ -178,7 +144,7 @@ async function generateWithModel<T>(input: { system: string; prompt: string; sch
       }
       const usage = usageSchema.safeParse(responseBody);
       await settle(usage.success
-        ? { kind: "actual", inputTokens: usage.data.usageMetadata.promptTokenCount, outputTokens: usage.data.usageMetadata.candidatesTokenCount + usage.data.usageMetadata.thoughtsTokenCount }
+        ? { kind: "actual", units: { inputTokens: usage.data.usageMetadata.promptTokenCount, outputTokens: usage.data.usageMetadata.candidatesTokenCount + usage.data.usageMetadata.thoughtsTokenCount } }
         : { kind: "unknown" });
       const payload = responseSchema.safeParse(responseBody);
       if (!payload.success) {
@@ -203,7 +169,8 @@ async function generateWithModel<T>(input: { system: string; prompt: string; sch
         throw new AiProviderError({ message, correlationId: input.correlationId, stage: "output_schema", fallbackEligible: true, httpStatus: response.status, modelId: input.model, providerRole: input.providerRole, attempt, durationMs: Date.now() - startedAt });
       }
       logProviderAttempt({ correlationId: input.correlationId, modelId: input.model, providerRole: input.providerRole, attempt, httpStatus: response.status, geminiErrorStatus: null, sanitizedErrorMessage: null, requestDurationMs: Date.now() - attemptStartedAt, outcome: "success" });
-      return { data: parsed.data, model: input.model, latencyMs: Date.now() - startedAt };
+      const modelVersion = safeCode((responseBody as { modelVersion?: unknown }).modelVersion);
+      return { data: parsed.data, model: input.model, latencyMs: Date.now() - startedAt, ...(modelVersion ? { modelVersion } : {}) };
     } catch (error) {
       await settle({ kind: "unknown" }); // no-op once a response settled it
       if (error instanceof AiProviderError) throw error;
@@ -224,24 +191,8 @@ async function generateWithModel<T>(input: { system: string; prompt: string; sch
   throw new AiProviderError({ message: "Gemini request failed after retries.", correlationId: input.correlationId, stage: "transport", retryable: true, modelId: input.model, providerRole: input.providerRole, attempt: MAX_RETRIES + 1, durationMs: Date.now() - startedAt });
 }
 
-export async function generateJson<T>(input: { system: string; prompt: string; schema: z.ZodType<T>; correlationId: string; maxOutputTokens?: number; meter?: UsageMeter }): Promise<{ data: T; model: string; latencyMs: number }> {
-  if (process.env.AI_PROVIDER && process.env.AI_PROVIDER !== "gemini") throw new AiProviderError({ message: "The configured AI provider is not supported by this installation.", correlationId: input.correlationId, stage: "configuration" });
-  const primaryModel = process.env.AI_MODEL || "gemini-3.8-flash";
-  const fallbackModel = process.env.AI_FALLBACK_MODEL?.trim() || "gemini-3.6-flash";
-  const models = fallbackModel !== primaryModel ? [primaryModel, fallbackModel] : [primaryModel];
-  const startedAt = Date.now();
-  const budgetMs = generationDeadlineMs();
-  let lastError: unknown;
-  for (let index = 0; index < models.length; index += 1) {
-    try {
-      const result = await generateWithModel({ ...input, maxOutputTokens: input.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS, model: models[index], providerRole: index === 0 ? "primary" : "fallback", deadlineAt: startedAt + (index === models.length - 1 ? budgetMs : Math.floor(budgetMs * PRIMARY_SHARE)) });
-      if (index > 0) logSafeDiagnostic({ event: "provider_fallback_succeeded", correlationId: input.correlationId, modelId: result.model, providerRole: "fallback", primaryModel, durationMs: result.latencyMs });
-      return result;
-    } catch (error) {
-      lastError = error;
-      if (!(error instanceof AiProviderError) || !(error.retryable || error.fallbackEligible) || index === models.length - 1) throw error;
-      logSafeDiagnostic({ event: "provider_model_fallback", correlationId: input.correlationId, modelId: primaryModel, providerRole: "primary", fallbackModel, httpStatus: error.httpStatus, attempt: error.attempt, durationMs: error.durationMs, providerErrorMessage: error.message });
-    }
-  }
-  throw lastError;
-}
+export const geminiAdapter: ProviderAdapter = {
+  id: "gemini",
+  capabilities: ["structured-text"],
+  generateStructured: generateWithModel,
+};

@@ -1,0 +1,70 @@
+import type { z } from "zod";
+
+/** Provider-independent contract. Nothing here may name a vendor or a model. */
+export type Capability = "structured-text" | "image-generation" | "video-generation" | "audio-generation" | "speech-to-text" | "avatar";
+export type Modality = "text" | "image" | "audio" | "video";
+
+export const TASK_CAPABILITIES = {
+  structured_text: "structured-text",
+  idea_generation: "structured-text",
+  content_caption: "structured-text",
+  content_carousel: "structured-text",
+  content_reel_script: "structured-text",
+  content_story: "structured-text",
+} as const satisfies Record<string, Capability>;
+export type TaskType = keyof typeof TASK_CAPABILITIES;
+
+/** Everything a provider can bill by. Absent means zero. */
+export const USAGE_UNITS = ["inputTokens", "outputTokens", "images", "audioSeconds", "videoSeconds", "characters"] as const;
+export type UsageUnit = (typeof USAGE_UNITS)[number];
+export type UsageUnits = Partial<Record<UsageUnit, number>>;
+
+export type CallUsage =
+  /** The provider reported what was used. */
+  | { kind: "actual"; units: UsageUnits }
+  /** The provider rejected the request, which is not billed: the reservation is released. */
+  | { kind: "none" }
+  /** Timeout or unreadable answer: it may have been billed, so the reservation stands. */
+  | { kind: "unknown" };
+
+export type UsageMeter = {
+  /**
+   * Holds the worst-case cost before a paid call. `operationKey` names the call
+   * within its run; reserving the same one twice is refused.
+   */
+  reserve(call: { provider: string; model: string; bound: UsageUnits; operationKey?: string }): Promise<(usage: CallUsage) => Promise<void>>;
+};
+
+export type ProviderRole = "primary" | "fallback";
+
+export type StructuredRequest<T> = {
+  system: string;
+  prompt: string;
+  /** Structural validation of the answer. Semantic quality is evaluated separately. */
+  schema: z.ZodType<T>;
+  correlationId: string;
+  model: string;
+  providerRole: ProviderRole;
+  deadlineAt: number;
+  maxOutputTokens: number;
+  meter?: UsageMeter;
+};
+export type StructuredResult<T> = { data: T; model: string; latencyMs: number; modelVersion?: string };
+
+/** For services that finish later (video, avatar, long audio). No adapter implements this yet. */
+export type OperationState<O> =
+  | { status: "running" }
+  | { status: "succeeded"; output: O; units: UsageUnits }
+  | { status: "failed"; errorCategory: string; billed: boolean };
+export type AsyncOperations<I = unknown, O = unknown> = {
+  /** `idempotencyKey` must make a repeated start return the same operation. */
+  start(request: { model: string; input: I; idempotencyKey: string; correlationId: string }): Promise<{ operationId: string }>;
+  check(request: { model: string; operationId: string; correlationId: string }): Promise<OperationState<O>>;
+};
+
+export type ProviderAdapter = {
+  id: string;
+  capabilities: readonly Capability[];
+  generateStructured?<T>(request: StructuredRequest<T>): Promise<StructuredResult<T>>;
+  operations?: AsyncOperations;
+};

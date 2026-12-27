@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 vi.mock("server-only", () => ({}));
-import { boundedRetryAfterDelayMs, generateJson, retryAfterDelayMs } from "@/server/ai/providers/gemini";
+import { generateJson } from "@/server/ai/orchestrator";
+import { boundedRetryAfterDelayMs, retryAfterDelayMs } from "@/server/ai/providers/gemini";
 
 const schema = z.object({ title: z.string().min(1) });
 const response = (status: number, value: unknown, headers = new Headers()) => ({ ok: status >= 200 && status < 300, status, json: async () => value, headers }) as Response;
@@ -260,8 +261,8 @@ describe("Gemini provider adapter", () => {
     await generateJson({ system: "ab", prompt: "щ", schema, correlationId: "metered", maxOutputTokens: 100, meter: { reserve } });
 
     expect(reserve.mock.calls).toHaveLength(4);
-    expect(reserve).toHaveBeenNthCalledWith(1, { model: "primary-flash", inputTokenBound: 4, maxOutputTokens: 100 });
-    expect(settled).toEqual([{ kind: "none" }, { kind: "actual", inputTokens: 10, outputTokens: 7 }, { kind: "unknown" }, { kind: "unknown" }]);
+    expect(reserve).toHaveBeenNthCalledWith(1, { provider: "gemini", model: "primary-flash", operationKey: "primary-flash:1", bound: { inputTokens: 4, outputTokens: 100 } });
+    expect(settled).toEqual([{ kind: "none" }, { kind: "actual", units: { inputTokens: 10, outputTokens: 7 } }, { kind: "unknown" }, { kind: "unknown" }]);
   });
 
   it("makes no provider call when the reservation is refused", async () => {

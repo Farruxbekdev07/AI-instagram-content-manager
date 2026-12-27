@@ -21,7 +21,8 @@ Priorities for AI Creator Infrastructure. Each phase depends on the ones named.
 - [ ] Queue, retries, provider webhooks, reconciliation
 
 ## P2 — Catalog and provider registry (after P0)
-- [ ] Service catalog, capability-based adapters, price data
+- [x] Provider contract, model registry, routing, usage units, versioned prompts (Gemini only)
+- [ ] Service catalog, a second provider, price data, admin-managed registry
 
 ## P3 — Wallet (after P2)
 - [ ] UZS ledger, reservation, settlement, metering

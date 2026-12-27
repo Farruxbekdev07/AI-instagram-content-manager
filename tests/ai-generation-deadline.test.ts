@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { DEFAULT_GENERATION_DEADLINE_MS, generationDeadlineMs, MAX_GENERATION_DEADLINE_MS, MIN_GENERATION_DEADLINE_MS } from "@/server/ai/generation-limits";
-import { generateJson } from "@/server/ai/providers/gemini";
+import { generateJson } from "@/server/ai/orchestrator";
 
 const schema = z.object({ title: z.string() });
 const success = () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"title":"ok"}' }] } }] }));

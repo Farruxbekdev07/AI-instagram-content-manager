@@ -60,10 +60,26 @@ M1 does not call AI or Meta, upload files, or run background jobs. `generation_r
 - `src/server/logger.ts`: JSON lines with event, IDs, error class and code. Messages and stacks are omitted on purpose. No external log or alert service is connected.
 
 ### Global AI spending limit
-Server environment only: `AI_GLOBAL_DAILY_BUDGET_USD`, `AI_GLOBAL_MONTHLY_BUDGET_USD` (rolling 24 hours and 30 days; unset means no limit, `0` stops all generation) and `AI_MODEL_PRICES` (JSON, USD per million input and output tokens for every configured model). Changing them takes a restart or redeploy. Before each provider call the worst-case cost is reserved in `ai_usage` under a database lock, then replaced by the reported token cost. A timeout or unreadable answer keeps the reservation, because the provider may still bill it. Invalid or missing price settings block generation. This is an estimate, not the provider's invoice: also set a budget alert with the provider.
+Server environment only: `AI_GLOBAL_DAILY_BUDGET_USD`, `AI_GLOBAL_MONTHLY_BUDGET_USD` (rolling 24 hours and 30 days; unset means no limit, `0` stops all generation) and `AI_MODEL_PRICES` (JSON per model: `input`/`output` in USD per million tokens; `image`, `audioSecond`, `videoSecond`, `character` in USD per unit). Changing them takes a restart or redeploy. Before each provider call the worst-case cost is reserved in `ai_usage` under a database lock, then replaced by the reported token cost. A timeout or unreadable answer keeps the reservation, because the provider may still bill it. Invalid or missing price settings block generation. This is an estimate, not the provider's invoice: also set a budget alert with the provider.
 
 ### Account deletion and retention
 A request locks the workspace at once (pages redirect, APIs return 401) and can be cancelled for 30 days. The purge removes stored videos, then the Clerk identity, then the user and solely owned workspaces with all their content; an incomplete step is retried on the next run. Kept: `account_deletions` (internal user ID, dates, status) and `ai_usage` (internal workspace and run IDs, model, tokens, cost). Neither has a retention end date yet. Database backups, server logs and provider-side data follow those services' own retention. No legal compliance has been verified.
+
+## AI layer (`src/server/ai`)
+| Part | File | Role |
+|---|---|---|
+| Contract | `core/types.ts` | Capabilities, tasks, usage units, adapter and async-operation interfaces |
+| Adapter | `providers/gemini.ts` | All Gemini-specific requests, retries and usage parsing |
+| Model registry | `model-registry.ts` | The only place model names appear: capabilities, modalities, limits, rank, optional price |
+| Routing | `routing.ts` | Quality-first plan; `AI_MODEL` and `AI_FALLBACK_MODEL` (`none` disables) override; explicit selections are not substituted unless allowed |
+| Orchestrator | `orchestrator.ts` | Runs the plan within the deadline and records any fallback |
+| Usage engine | `spending.ts` | Reserve, settle once, release; tokens in `ai_usage`, other units in `ai_usage_units` |
+| Prompts | `prompts/` | Versioned prompts and output schemas; user input only inside a data block |
+| Evaluation | `evaluation.ts` | Semantic evaluator interface; none is registered, so runs say `not_evaluated` |
+
+Each run stores provider, model and prompt/schema versions in columns, and routing, provider-reported model version and quality status in `metadata`; older records simply lack those keys. A fallback's `downgrade` compares catalog ranks and is `unknown` for unranked models.
+
+To add a provider: write an adapter, register it in `orchestrator.ts`, add catalog entries and prices. To add a model version: add a catalog entry (or set `AI_MODEL`). The data block lowers prompt-injection risk but does not remove it. The explicit model selection has no UI or client input yet.
 
 ## Failure handling
 Bounded retries and timeouts for AI calls. Future background jobs must be idempotent and record their last success.

@@ -1,10 +1,17 @@
 import "server-only";
+import { createHash, randomUUID } from "node:crypto";
 import { and, eq, gte, sql, sum } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/server/db/client";
 import { isMissingTable } from "@/server/db/errors";
-import { aiUsage } from "@/server/db/schema";
+import { aiUsage, aiUsageUnits } from "@/server/db/schema";
 import { logger } from "@/server/logger";
+import { USAGE_UNITS, type CallUsage, type UsageMeter, type UsageUnit, type UsageUnits } from "./core/types";
+import { MODEL_CATALOG, PRICE_FIELDS, type PriceSheet } from "./model-registry";
+
+export type { CallUsage, UsageMeter };
+
+const TOKEN_UNITS: readonly UsageUnit[] = ["inputTokens", "outputTokens"];
 
 /** Thrown before a paid provider call when it must not be made. */
 export class AiBudgetError extends Error {
@@ -14,19 +21,16 @@ export class AiBudgetError extends Error {
   }
 }
 
-export type CallUsage =
-  /** The provider reported token counts. */
-  | { kind: "actual"; inputTokens: number; outputTokens: number }
-  /** The provider rejected the request, which is not billed. */
-  | { kind: "none" }
-  /** Timeout or unreadable answer: it may have been billed, so the reservation stands. */
-  | { kind: "unknown" };
+/** The same call was reserved before; it must not be billed twice. */
+export class AiDuplicateUsageError extends Error {
+  constructor() {
+    super("This provider call was already reserved.");
+    this.name = "AiDuplicateUsageError";
+  }
+}
 
-export type UsageMeter = {
-  reserve(call: { model: string; inputTokenBound: number; maxOutputTokens: number }): Promise<(usage: CallUsage) => Promise<void>>;
-};
-
-const pricesSchema = z.record(z.string(), z.object({ input: z.number().nonnegative(), output: z.number().nonnegative() }));
+const price = z.number().nonnegative().optional();
+const pricesSchema = z.record(z.string(), z.object({ input: price, output: price, image: price, audioSecond: price, videoSecond: price, character: price }).strict());
 const budgetSchema = z.coerce.number().nonnegative().finite();
 const windows = [
   { env: "AI_GLOBAL_DAILY_BUDGET_USD", ms: 24 * 60 * 60 * 1000 },
@@ -61,26 +65,107 @@ function misconfigured(setting: string) {
   return new AiBudgetError("misconfigured");
 }
 
+function priceSheet(prices: Record<string, PriceSheet>, provider: string, model: string): PriceSheet | undefined {
+  return prices[model] ?? MODEL_CATALOG.find((entry) => entry.provider === provider && entry.modelId === model)?.pricing;
+}
+
+/** Micro-dollars for one unit. Token prices are per million, so they already are that. */
+function unitPriceMicros(sheet: PriceSheet | undefined, unit: UsageUnit): number | undefined {
+  const value = sheet?.[PRICE_FIELDS[unit]];
+  if (value === undefined) return undefined;
+  return TOKEN_UNITS.includes(unit) ? value : value * 1_000_000;
+}
+
+const used = (units: UsageUnits) => USAGE_UNITS.filter((unit) => (units[unit] ?? 0) > 0);
+
+/** Null when any used unit has no price: a partial sum would understate the cost. */
+function costOf(units: UsageUnits, priceOf: (unit: UsageUnit) => number | undefined): number | null {
+  let total = 0;
+  for (const unit of used(units)) {
+    const value = priceOf(unit);
+    if (value === undefined) return null;
+    total += units[unit]! * value;
+  }
+  return Math.ceil(total);
+}
+
+/** A stable ID for one provider call, so the primary key refuses a second reservation. */
+function reservationId(workspaceId: string, runId: string, operationKey: string): string {
+  const hex = createHash("sha256").update(JSON.stringify([workspaceId, runId, operationKey])).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+const errorCode = (error: unknown) => (error as { code?: string }).code ?? (error as { cause?: { code?: string } }).cause?.code;
+
+async function storedUnits(usageId: string) {
+  try {
+    return await getDb().select().from(aiUsageUnits).where(eq(aiUsageUnits.usageId, usageId));
+  } catch (error) {
+    if (!isMissingTable(error)) throw error;
+    return [];
+  }
+}
+
+/**
+ * Turns a reservation into its final cost: the reported usage, zero (release), or
+ * the reservation itself when the outcome is unknown. Only the first call for a
+ * reservation has any effect, so repeated callbacks cannot bill twice.
+ */
+export async function settleUsage({ workspaceId, id, usage }: { workspaceId: string; id: string; usage: CallUsage }): Promise<{ applied: boolean; costMicros: number | null }> {
+  const [row] = await getDb().select().from(aiUsage).where(and(eq(aiUsage.workspaceId, workspaceId), eq(aiUsage.id, id))).limit(1);
+  if (!row) return { applied: false, costMicros: null };
+  const units = usage.kind === "actual" ? usage.units : {};
+  const reservedUnits = usage.kind === "unknown" ? [] : await storedUnits(id);
+  // Releasing and keeping a reservation must work even if the price settings have since broken.
+  const sheet = usage.kind === "actual" ? priceSheet(spendingConfig().prices, row.provider, row.model) : undefined;
+  // Unit prices fixed at reservation time win over today's configuration.
+  const priceOf = (unit: UsageUnit) => reservedUnits.find((item) => item.unit === unit)?.unitPriceMicros ?? unitPriceMicros(sheet, unit);
+  const computed = usage.kind === "actual" ? costOf(units, priceOf) : usage.kind === "none" ? 0 : row.costMicros;
+  // Usage that cannot be priced keeps the reservation counted.
+  const costMicros = computed ?? row.costMicros;
+  const applied = await getDb().update(aiUsage)
+    .set({
+      ...(usage.kind === "actual" ? { inputTokens: units.inputTokens ?? 0, outputTokens: units.outputTokens ?? 0 } : {}),
+      costMicros,
+      outcome: usage.kind === "actual" ? "billed" : usage.kind === "none" ? "not_billed" : "assumed_billed",
+    })
+    .where(and(eq(aiUsage.workspaceId, workspaceId), eq(aiUsage.id, id), eq(aiUsage.outcome, "reserved")))
+    .returning({ id: aiUsage.id });
+  // Unit rows follow the outcome: actual quantities, or zero after a release.
+  const changed = [...new Set([...reservedUnits.map((item) => item.unit as UsageUnit), ...used(units).filter((unit) => !TOKEN_UNITS.includes(unit))])];
+  if (applied.length && changed.length) {
+    try {
+      for (const unit of changed) {
+        const quantity = units[unit] ?? 0;
+        await getDb().insert(aiUsageUnits).values({ usageId: id, unit, quantity, unitPriceMicros: priceOf(unit) })
+          .onConflictDoUpdate({ target: [aiUsageUnits.usageId, aiUsageUnits.unit], set: { quantity } });
+      }
+    } catch (error) {
+      if (!isMissingTable(error)) throw error;
+      logger.warn("ai_usage_units_table_missing");
+    }
+  }
+  return { applied: applied.length > 0, costMicros };
+}
+
 /** Records what each provider call costs and enforces the global limits. */
 export function createUsageMeter({ workspaceId, runId }: { workspaceId: string; runId: string }) {
   const totals = { inputTokens: 0, outputTokens: 0, costMicros: 0, priced: false };
 
   const meter: UsageMeter = {
-    async reserve({ model, inputTokenBound, maxOutputTokens }) {
+    async reserve({ provider, model, bound, operationKey }) {
       const { limits, prices } = spendingConfig();
-      const price = prices[model];
-      if (limits.length && !price) throw misconfigured(`AI_MODEL_PRICES:${model.slice(0, 60)}`);
-      // Prices are USD per million tokens, so tokens x price is already in micro-dollars.
-      const costOf = (input: number, output: number) => (price ? Math.ceil(input * price.input + output * price.output) : null);
-      const reserved = costOf(inputTokenBound, maxOutputTokens);
-      const row = { workspaceId, runId, provider: "gemini", model, costMicros: reserved };
+      const sheet = priceSheet(prices, provider, model);
+      const reserved = costOf(bound, (unit) => unitPriceMicros(sheet, unit));
+      if (limits.length && (reserved === null || !used(bound).length)) throw misconfigured(`AI_MODEL_PRICES:${model.slice(0, 60)}`);
+      const id = operationKey ? reservationId(workspaceId, runId, operationKey) : randomUUID();
+      const row = { id, workspaceId, runId, provider, model, costMicros: reserved };
+      const extra = used(bound).filter((unit) => !TOKEN_UNITS.includes(unit))
+        .map((unit) => ({ usageId: id, unit, quantity: bound[unit]!, unitPriceMicros: unitPriceMicros(sheet, unit) }));
 
-      let id: string;
       try {
-        if (!limits.length) {
-          [{ id }] = await getDb().insert(aiUsage).values(row).returning({ id: aiUsage.id });
-        } else {
-          id = await getDb().transaction(async (tx) => {
+        await getDb().transaction(async (tx) => {
+          if (limits.length) {
             // One lock for the whole installation: check and reservation are atomic.
             await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('ai:global-budget', 0))`);
             for (const limit of limits) {
@@ -90,11 +175,12 @@ export function createUsageMeter({ workspaceId, runId }: { workspaceId: string; 
                 throw new AiBudgetError("exhausted");
               }
             }
-            const [inserted] = await tx.insert(aiUsage).values(row).returning({ id: aiUsage.id });
-            return inserted.id;
-          });
-        }
+          }
+          await tx.insert(aiUsage).values(row);
+          if (extra.length) await tx.insert(aiUsageUnits).values(extra);
+        });
       } catch (error) {
+        if (errorCode(error) === "23505") throw new AiDuplicateUsageError();
         if (!isMissingTable(error)) throw error;
         if (limits.length) throw misconfigured("ai_usage_table_missing");
         logger.warn("ai_usage_table_missing");
@@ -102,14 +188,14 @@ export function createUsageMeter({ workspaceId, runId }: { workspaceId: string; 
       }
 
       return async (usage) => {
-        const cost = usage.kind === "none" ? 0 : usage.kind === "actual" ? costOf(usage.inputTokens, usage.outputTokens) : reserved;
-        const tokens = usage.kind === "actual" ? { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens } : {};
-        totals.inputTokens += tokens.inputTokens ?? 0;
-        totals.outputTokens += tokens.outputTokens ?? 0;
-        if (cost !== null) { totals.costMicros += cost; totals.priced = true; }
         try {
-          await getDb().update(aiUsage).set({ ...tokens, costMicros: cost, outcome: usage.kind === "actual" ? "billed" : usage.kind === "none" ? "not_billed" : "assumed_billed" })
-            .where(and(eq(aiUsage.workspaceId, workspaceId), eq(aiUsage.id, id)));
+          const { applied, costMicros } = await settleUsage({ workspaceId, id, usage });
+          if (!applied) return;
+          if (usage.kind === "actual") {
+            totals.inputTokens += usage.units.inputTokens ?? 0;
+            totals.outputTokens += usage.units.outputTokens ?? 0;
+          }
+          if (costMicros !== null) { totals.costMicros += costMicros; totals.priced = true; }
         } catch (error) {
           // The reservation stays counted, which errs on the side of the limit.
           logger.error("ai_usage_settle_failed", error, { runId });

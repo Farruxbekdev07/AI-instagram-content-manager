@@ -203,14 +203,75 @@ describe("Gemini provider adapter", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it("does not retry malformed successful responses", async () => {
+  const reply = (text: string) => response(200, { candidates: [{ content: { parts: [{ text }] } }] });
+  const configure = () => {
     process.env.GEMINI_API_KEY = "test-key";
-    process.env.AI_FALLBACK_MODEL = "test-fallback";
-    const fetch = vi.fn().mockResolvedValue(response(200, { candidates: [{ content: { parts: [{ text: "not json" }] } }] }));
+    process.env.AI_MODEL = "primary-flash";
+    process.env.AI_FALLBACK_MODEL = "fallback-flash";
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  };
+  const models = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls.map((call) => String(call[0]).split("/models/")[1].split(":")[0]);
+
+  it.each([
+    ["invalid JSON", reply("not json")],
+    ["a schema mismatch", reply(JSON.stringify({ wrong: true }))],
+    ["a truncated envelope", response(200, { candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [] } }] })],
+  ])("falls back once, without retrying the same model, on %s", async (_name, bad) => {
+    configure();
+    const fetch = vi.fn().mockResolvedValueOnce(bad).mockResolvedValueOnce(success("Fallback result"));
     vi.stubGlobal("fetch", fetch);
 
-    await expect(generateJson({ system: "system", prompt: "prompt", schema, correlationId: "request-json" })).rejects.toThrow("valid JSON");
+    await expect(generateJson({ system: "system", prompt: "prompt", schema, correlationId: "malformed" })).resolves.toMatchObject({ model: "fallback-flash" });
+    expect(models(fetch)).toEqual(["primary-flash", "fallback-flash"]);
+  });
+
+  it("fails when the fallback answer is malformed too", async () => {
+    configure();
+    const fetch = vi.fn().mockResolvedValue(reply("not json"));
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(generateJson({ system: "system", prompt: "prompt", schema, correlationId: "both-malformed" })).rejects.toMatchObject({ stage: "json_parse", providerRole: "fallback" });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { promptFeedback: { blockReason: "SAFETY" } },
+    { candidates: [{ finishReason: "SAFETY" }] },
+  ])("does not send a refused prompt to another model", async (body) => {
+    configure();
+    const fetch = vi.fn().mockResolvedValue(response(200, body));
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(generateJson({ system: "system", prompt: "prompt", schema, correlationId: "blocked" })).rejects.toMatchObject({ stage: "response_envelope" });
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("reserves before every attempt and settles it with what the provider reported", async () => {
+    configure();
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response(503, {}, new Headers({ "retry-after": "0" })))
+      .mockResolvedValueOnce(response(200, { candidates: [{ content: { parts: [{ text: "nope" }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, thoughtsTokenCount: 2 } }))
+      .mockRejectedValueOnce(Object.assign(new Error("slow"), { name: "TimeoutError" }))
+      .mockResolvedValueOnce(success());
+    vi.stubGlobal("fetch", fetch);
+    const settled: unknown[] = [];
+    const reserve = vi.fn(async () => async (usage: unknown) => void settled.push(usage));
+
+    await generateJson({ system: "ab", prompt: "щ", schema, correlationId: "metered", maxOutputTokens: 100, meter: { reserve } });
+
+    expect(reserve.mock.calls).toHaveLength(4);
+    expect(reserve).toHaveBeenNthCalledWith(1, { model: "primary-flash", inputTokenBound: 4, maxOutputTokens: 100 });
+    expect(settled).toEqual([{ kind: "none" }, { kind: "actual", inputTokens: 10, outputTokens: 7 }, { kind: "unknown" }, { kind: "unknown" }]);
+  });
+
+  it("makes no provider call when the reservation is refused", async () => {
+    configure();
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const refusal = new Error("budget");
+
+    await expect(generateJson({ system: "s", prompt: "p", schema, correlationId: "refused", meter: { reserve: async () => { throw refusal; } } })).rejects.toBe(refusal);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("parses Retry-After as seconds or HTTP date", () => {

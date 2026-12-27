@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   runRows: [] as Array<{ id: string }>,
 }));
 
+vi.mock("@/server/rate-limit", () => ({ consumeRateLimit: async () => true, RATE_LIMITED_MESSAGE: "slow down" }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/server/workspace-context", () => ({ resolveWorkspaceContext: mocks.resolveWorkspaceContext }));

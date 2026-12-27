@@ -15,6 +15,13 @@
       "when": 1797920492279,
       "tag": "0001_rainy_magneto",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798364154900,
+      "tag": "0002_account_deletion_usage_limits",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   check,
   foreignKey,
   index,
@@ -265,6 +266,61 @@ export const draftRevisions = pgTable(
     }).onDelete("cascade"),
     check("draft_revisions_number_positive", sql`${table.revisionNumber} > 0`),
   ],
+);
+
+/**
+ * The three tables below deliberately have no foreign keys: they must survive the
+ * deletion of a workspace (cost and audit records) and hold no names or content.
+ */
+export const aiUsage = pgTable(
+  "ai_usage",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    runId: uuid("run_id"),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    /** Millionths of a US dollar; a reservation until `outcome` changes. Null when no price is configured. */
+    costMicros: bigint("cost_micros", { mode: "number" }),
+    outcome: text("outcome").notNull().default("reserved"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("ai_usage_created_idx").on(table.createdAt),
+    index("ai_usage_run_idx").on(table.runId),
+    check("ai_usage_nonnegative", sql`coalesce(${table.costMicros}, 0) >= 0 and coalesce(${table.inputTokens}, 0) >= 0 and coalesce(${table.outputTokens}, 0) >= 0`),
+  ],
+);
+
+export const accountDeletions = pgTable(
+  "account_deletions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").notNull(),
+    status: text("status").$type<"scheduled" | "purging" | "cancelled" | "purged">().notNull().default("scheduled"),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    purgeAfter: timestamp("purge_after", { withTimezone: true }).notNull(),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    purgedAt: timestamp("purged_at", { withTimezone: true }),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("account_deletions_open_user_uq").on(table.userId).where(sql`${table.status} in ('scheduled', 'purging')`),
+    index("account_deletions_due_idx").on(table.status, table.purgeAfter),
+    check("account_deletions_status", sql`${table.status} in ('scheduled', 'purging', 'cancelled', 'purged')`),
+  ],
+);
+
+export const rateLimitCounters = pgTable(
+  "rate_limit_counters",
+  {
+    key: text("key").notNull(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    count: integer("count").notNull().default(1),
+  },
+  (table) => [primaryKey({ columns: [table.key, table.windowStart], name: "rate_limit_counters_pk" })],
 );
 
 export type User = typeof users.$inferSelect;

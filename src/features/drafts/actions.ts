@@ -10,9 +10,11 @@ import { getDb } from "@/server/db/client";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 import { creatorProfiles, contentIdeas } from "@/server/db/schema";
 import { eq, and } from "drizzle-orm";
-import { AiDuplicateRequestError, AiQuotaError, generateContent, type ContentFormat } from "@/server/ai/content-generator";
+import { AiDuplicateRequestError, AiQuotaError, AiRateLimitError, generateContent, type ContentFormat } from "@/server/ai/content-generator";
 import { AiProviderError } from "@/server/ai/providers/gemini";
+import { AiBudgetError } from "@/server/ai/spending";
 import { logger } from "@/server/logger";
+import { consumeRateLimit, RATE_LIMITED_MESSAGE } from "@/server/rate-limit";
 
 const draftSchema = z.object({
   id: z.union([z.literal(""), z.string().uuid()]).optional(),
@@ -33,6 +35,7 @@ export async function saveDraftAction(_previous: FormActionState, formData: Form
   const { workspace } = await resolveWorkspaceContext();
 
   try {
+    if (!(await consumeRateLimit("draftWrites", workspace.id))) return { status: "error", message: RATE_LIMITED_MESSAGE };
     const content = new DrizzleContentRepository(getDb());
     const draft = id
       ? await content.updateDraft(workspace.id, id, input, "Edited draft")
@@ -79,6 +82,8 @@ export async function generateContentAction(_previous: FormActionState, formData
     return { status: "success", message: "Content generated. Edit it below before saving.", data: { text: result.text, runId: result.runId, format: parsed.data.format, sourceIdeaId: parsed.data.sourceIdeaId } };
   } catch (error) {
     if (error instanceof AiQuotaError) return { status: "error", message: "Your workspace reached its daily AI limit. Try again later." };
+    if (error instanceof AiRateLimitError) return { status: "error", message: "Too many attempts. Wait a few minutes and try again." };
+    if (error instanceof AiBudgetError) return { status: "error", message: "AI generation is temporarily unavailable. Please try again later. You were not charged." };
     if (error instanceof AiDuplicateRequestError) return { status: "error", message: "This request was already submitted. Start a new generation if you still need content." };
     if (error instanceof AiProviderError) {
       console.error("[ai-generation]", JSON.stringify({ event: "content_action_failed", correlationId: error.correlationId, stage: error.stage, modelId: error.modelId, providerRole: error.providerRole, attempt: error.attempt, durationMs: error.durationMs, httpStatus: error.httpStatus, providerCode: error.providerCode, providerStatus: error.providerStatus, sanitizedErrorMessage: error.message }));
@@ -103,6 +108,7 @@ export async function duplicateDraftAction(formData: FormData): Promise<void> {
   const id = z.string().uuid().safeParse(formData.get("id"));
   if (!id.success) return;
   const { workspace } = await resolveWorkspaceContext();
+  if (!(await consumeRateLimit("draftWrites", workspace.id))) redirect("/drafts?notice=rate_limited");
   const copy = await new DrizzleContentRepository(getDb()).duplicateDraft(workspace.id, id.data);
   if (!copy) redirect("/drafts");
   revalidatePath("/drafts");
@@ -116,6 +122,7 @@ export async function restoreDraftRevisionAction(formData: FormData): Promise<vo
   });
   if (!parsed.success) return;
   const { workspace } = await resolveWorkspaceContext();
+  if (!(await consumeRateLimit("draftWrites", workspace.id))) redirect(`/drafts/${parsed.data.draftId}?notice=rate_limited`);
   await new DrizzleContentRepository(getDb()).restoreDraftRevision(workspace.id, parsed.data.draftId, parsed.data.revisionId);
   revalidatePath("/drafts");
   revalidatePath(`/drafts/${parsed.data.draftId}`);

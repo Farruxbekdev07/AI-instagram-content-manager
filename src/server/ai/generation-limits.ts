@@ -7,6 +7,13 @@ export const DEFAULT_GENERATION_DEADLINE_MS = 45_000;
 export const STALE_RUN_AFTER_MS = 5 * 60_000;
 export const ABANDONED_RUN_CATEGORY = "abandoned";
 
+/** Successful (and in-flight) generations per workspace per rolling day. Failures are free. */
+export const DAILY_GENERATION_LIMIT = 20;
+/** Abuse limits on attempts, failed ones included. */
+export const ATTEMPT_WINDOW_MS = 5 * 60_000;
+export const MAX_ATTEMPTS_PER_WINDOW = 10;
+export const MAX_ATTEMPTS_PER_DAY = 60;
+
 export function generationDeadlineMs(value = process.env.AI_GENERATION_DEADLINE_MS): number {
   const parsed = Number(value?.trim() || Number.NaN);
   if (!Number.isFinite(parsed)) return DEFAULT_GENERATION_DEADLINE_MS;

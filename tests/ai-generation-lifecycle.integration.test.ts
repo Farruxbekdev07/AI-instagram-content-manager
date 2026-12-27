@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AiDuplicateRequestError, AiQuotaError, generateContent } from "@/server/ai/content-generator";
+import { AiDuplicateRequestError, AiQuotaError, AiRateLimitError, generateContent } from "@/server/ai/content-generator";
 import { ABANDONED_RUN_CATEGORY, STALE_RUN_AFTER_MS } from "@/server/ai/generation-limits";
 import { getDb } from "@/server/db/client";
 import { generationRuns, workspaces } from "@/server/db/schema";
@@ -63,12 +63,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("AI generation lifecycle", () =>
     expect(all.at(-1)?.status).toBe("succeeded");
   });
 
-  it("still charges finished and in-flight runs", async () => {
+  it("charges finished and in-flight runs, but not failed ones", async () => {
     const workspaceId = await createWorkspace();
-    await seed(workspaceId, 10, "succeeded", 60_000);
-    await seed(workspaceId, 9, "failed", 60_000);
-    await seed(workspaceId, 1, "running", 1_000);
+    const hour = 60 * 60_000;
+    await seed(workspaceId, 19, "succeeded", hour);
+    await seed(workspaceId, 30, "failed", hour);
+    await generate(workspaceId);
     await expect(generate(workspaceId)).rejects.toBeInstanceOf(AiQuotaError);
+  });
+
+  it("limits bursts of attempts even when they all fail", async () => {
+    const workspaceId = await createWorkspace();
+    await seed(workspaceId, 10, "failed", 60_000);
+    await expect(generate(workspaceId)).rejects.toBeInstanceOf(AiRateLimitError);
+  });
+
+  it("limits attempts per day", async () => {
+    const workspaceId = await createWorkspace();
+    await seed(workspaceId, 60, "failed", 60 * 60_000);
+    await expect(generate(workspaceId)).rejects.toBeInstanceOf(AiRateLimitError);
   });
 
   it("closes stale runs when the history is read, only for that workspace", async () => {
@@ -82,7 +95,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("AI generation lifecycle", () =>
 
   it("does not let concurrent requests pass the daily limit", async () => {
     const workspaceId = await createWorkspace();
-    await seed(workspaceId, 18, "succeeded", 60_000);
+    await seed(workspaceId, 18, "succeeded", 60 * 60_000); // outside the burst window
     const results = await Promise.allSettled(Array.from({ length: 5 }, () => generate(workspaceId)));
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(2);
     expect(await runs(workspaceId)).toHaveLength(20);

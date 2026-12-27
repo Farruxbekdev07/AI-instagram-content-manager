@@ -45,12 +45,12 @@ export type DraftInput = {
 export interface WorkspaceContentRepository {
   getProfile(workspaceId: string): Promise<CreatorProfile | null>;
   saveProfile(workspaceId: string, input: CreatorProfileInput): Promise<CreatorProfile>;
-  listIdeas(workspaceId: string): Promise<ContentIdea[]>;
+  listIdeas(workspaceId: string, options?: { limit?: number; offset?: number }): Promise<ContentIdea[]>;
   getIdea(workspaceId: string, ideaId: string): Promise<ContentIdea | null>;
   createIdea(workspaceId: string, input: IdeaInput): Promise<ContentIdea>;
   updateIdea(workspaceId: string, ideaId: string, input: IdeaInput): Promise<ContentIdea | null>;
   deleteIdea(workspaceId: string, ideaId: string): Promise<boolean>;
-  listDrafts(workspaceId: string): Promise<ContentDraft[]>;
+  listDrafts(workspaceId: string, options?: { limit?: number; offset?: number }): Promise<ContentDraft[]>;
   getDraft(workspaceId: string, draftId: string): Promise<ContentDraft | null>;
   getDraftRevisions(workspaceId: string, draftId: string): Promise<DraftRevision[]>;
   createDraft(workspaceId: string, input: DraftInput, changeDescription?: string): Promise<ContentDraft | null>;

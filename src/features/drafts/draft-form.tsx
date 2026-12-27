@@ -8,7 +8,7 @@ import { saveDraftAction } from "./actions";
 
 const fieldClass = "mt-1 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-brand";
 
-export function DraftForm({ draft, ideas, defaultText, initialType, generationRunId, sourceIdeaId }: { draft?: ContentDraft; ideas: ContentIdea[]; defaultText?: string; initialType?: string; generationRunId?: string; sourceIdeaId?: string }) {
+export function DraftForm({ draft, ideas, defaultText, initialType, generationRunId, sourceIdeaId }: { draft?: ContentDraft; ideas: Pick<ContentIdea, "id" | "title">[]; defaultText?: string; initialType?: string; generationRunId?: string; sourceIdeaId?: string }) {
   const router = useRouter();
   const { state, pending, formProps } = usePreservedActionForm(saveDraftAction);
   useEffect(() => { if (state.redirectTo) router.replace(state.redirectTo); }, [router, state.redirectTo]);

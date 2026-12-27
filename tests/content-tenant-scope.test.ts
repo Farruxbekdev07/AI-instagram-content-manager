@@ -79,7 +79,7 @@ describe("tenant-scoped content reads", () => {
     let revisionCondition: unknown;
     let deleteCondition: unknown;
     const repository = new DrizzleContentRepository({
-      select: () => ({ from: () => ({ where: (condition: unknown) => { revisionCondition = condition; return { orderBy: async () => [] }; } }) }),
+      select: () => ({ from: () => ({ where: (condition: unknown) => { revisionCondition = condition; return { orderBy: () => ({ limit: async () => [] }) }; } }) }),
       delete: () => ({ where: (condition: unknown) => { deleteCondition = condition; return { returning: async () => [] }; } }),
     } as never);
 

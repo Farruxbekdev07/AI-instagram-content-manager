@@ -1,5 +1,17 @@
 import Link from "next/link";
 
-export default function PrivacyPlaceholderPage() {
-  return <main className="mx-auto flex min-h-screen max-w-2xl flex-col justify-center px-6 py-16"><Link href="/" className="text-sm font-semibold text-brand">← Studio home</Link><p className="mt-10 text-xs font-semibold uppercase tracking-[.16em] text-muted">Policy</p><h1 className="mt-2 text-4xl font-semibold tracking-tight">Privacy policy</h1><p className="mt-5 text-base leading-7 text-muted">A complete privacy policy is being prepared. Please contact the product team before submitting sensitive personal information or media.</p></main>;
+export default function PrivacyPage() {
+  return <main className="mx-auto max-w-2xl px-6 py-16"><Link href="/" className="text-sm font-semibold text-brand">← Studio home</Link>
+    <p className="mt-10 text-xs font-semibold uppercase tracking-[.16em] text-muted">Policy</p><h1 className="mt-2 text-4xl font-semibold tracking-tight">Privacy policy (draft)</h1>
+    <p role="note" className="mt-6 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">Draft, pending legal review. It describes how the preview currently works and is not yet a final legal document.</p>
+    <h2 className="mt-8 text-lg font-semibold">What the product stores</h2>
+    <p className="mt-2 text-sm leading-6 text-muted">Your account name, email address and profile picture from sign-in; your creator profile; the ideas, drafts and draft versions you save; the videos you upload; and records of AI generations (your inputs, the results, the model used and its usage).</p>
+    <h2 className="mt-8 text-lg font-semibold">Services that process your data</h2>
+    <p className="mt-2 text-sm leading-6 text-muted">Clerk handles sign-in. Neon hosts the database. Google Gemini receives the text you submit for generation, together with the creator profile details needed to write it. Videos are kept in private S3-compatible object storage. The application runs on a hosting provider that keeps server logs.</p>
+    <p className="mt-2 text-sm leading-6 text-muted">Those providers have their own terms and retention periods, which this product does not control. Do not put sensitive personal information into prompts or uploads.</p>
+    <h2 className="mt-8 text-lg font-semibold">Deleting your account</h2>
+    <p className="mt-2 text-sm leading-6 text-muted">You can request deletion in Settings. The workspace is locked at once and can be restored for 30 days. After that, your profile, content, videos and sign-in identity are removed by a scheduled job, so removal can take longer than 30 days. Copies in database backups and provider logs expire on the providers&apos; own schedules.</p>
+    <h2 className="mt-8 text-lg font-semibold">What is kept</h2>
+    <p className="mt-2 text-sm leading-6 text-muted">A record of the deletion request (internal identifier and dates) and AI usage and cost records (internal identifiers, model, token counts and cost; no content) are kept for security and financial record-keeping.</p>
+  </main>;
 }

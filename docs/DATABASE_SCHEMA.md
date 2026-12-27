@@ -22,7 +22,14 @@ Use UUID primary keys, UTC timestamps, and workspace ownership. The M1 source of
 
 `video_assets` rows being removed have `status = failed` and `processing_error` set to `user_requested_deletion` or `expired_pending_upload_cleanup`; no migration was needed for deletion.
 
-Wallet, ledger, payment, catalog, provider, and job tables do not exist yet.
+## Operations tables (`drizzle/0002_account_deletion_usage_limits.sql`)
+- **ai_usage:** one row per provider call: model, tokens, cost in millionths of a dollar, outcome
+- **account_deletions:** request, recovery deadline, cancellation and purge dates; one open request per user
+- **rate_limit_counters:** fixed-window write counters
+
+They have no foreign keys, so records survive an account purge. The migration only adds tables. Until it is applied the app runs without account deletion and write limits, and a configured AI budget blocks generation.
+
+Wallet, payment, catalog, provider, and job tables do not exist yet.
 
 ## Data rules
 Scope all content repository operations to `workspace_id`; composite tenant-aware foreign keys prevent cross-workspace profile, idea, generation, and draft references. Draft edits append revisions and restoration creates a new revision. Provider token storage and retention rules must be designed before social integration. Workspace-owned tables have workspace-oriented indexes.

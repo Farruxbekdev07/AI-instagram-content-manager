@@ -7,15 +7,14 @@ import { getDb } from "@/server/db/client";
 export default async function DashboardPage() {
   const context = await resolveWorkspaceContext();
   const content = new DrizzleContentRepository(getDb());
-  const [ideas, drafts, profile] = await Promise.all([
-    content.listIdeas(context.workspace.id),
-    content.listDrafts(context.workspace.id),
+  const [totals, profile] = await Promise.all([
+    content.countContent(context.workspace.id),
     content.getProfile(context.workspace.id),
   ]);
 
   const metrics = [
-    { label: "Saved ideas", value: ideas.filter((idea) => idea.status === "saved").length, note: `${ideas.length} total in your workspace`, icon: Lightbulb },
-    { label: "Drafts", value: drafts.length, note: "Your saved content", icon: FileText },
+    { label: "Saved ideas", value: totals.savedIdeas, note: `${totals.ideas} total in your workspace`, icon: Lightbulb },
+    { label: "Drafts", value: totals.drafts, note: "Your saved content", icon: FileText },
     { label: "Profile", value: profile?.niche ? "Ready" : "Set up", note: profile?.niche || "Add your niche and audience", icon: UserRound },
   ];
 

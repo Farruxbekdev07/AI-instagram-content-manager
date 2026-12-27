@@ -1,6 +1,7 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
+import { contentSecurityPolicy } from "@/server/security-policy";
 
-export default clerkMiddleware();
+export default clerkMiddleware({ contentSecurityPolicy: contentSecurityPolicy() });
 
 export const config = {
   matcher: [

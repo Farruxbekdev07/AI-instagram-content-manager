@@ -42,7 +42,7 @@ M1 does not call AI or Meta, upload files, or run background jobs. `generation_r
 
 ## M2 implementation
 - AI calls stay in `src/server/ai`; the Gemini REST adapter is independent from generation/use-case orchestration and validates provider JSON with Zod.
-- Server Actions resolve the Clerk workspace before calling generation or content persistence. A workspace-scoped advisory lock protects the rolling 20-request/day generation quota.
+- Server Actions resolve the Clerk workspace before calling generation or content persistence. A workspace-scoped advisory lock protects the rolling 20/day generation quota (failed runs are free) and the attempt limits.
 - Successful and failed generation runs are stored with provider, model, latency, prompt/schema version, status, and validated output metadata. Saved ideas and drafts may reference the originating run through composite workspace foreign keys.
 - Video uploads use short-lived S3-compatible signed URLs. Browser uploads go directly to private object storage; the server verifies object size and content type before marking an asset uploaded. Workspace-scoped download URLs expire after five minutes.
 - Video duration and dimensions are decoded in the browser and recorded as client-reported metadata. Transcoding, server-side media probing, malware scanning, and background processing are future work.
@@ -53,9 +53,17 @@ M1 does not call AI or Meta, upload files, or run background jobs. `generation_r
 ## Operations
 - `/api/cron/cleanup-video-assets`: `GET` or `POST` with `Authorization: Bearer <CRON_SECRET>`.
 - `/api/health`: public; returns `ok` or `unavailable` (database reachability only).
-- Security headers are set in `next.config.ts` (framing, MIME sniffing, referrer, permissions, HSTS). A script Content-Security-Policy is not set yet; it needs testing with Clerk.
+- The cleanup route also purges accounts past their recovery period and prunes rate-limit counters. Nothing runs unless a scheduler calls it (at least daily for purging; every 15 minutes suits video cleanup). `CLERK_SECRET_KEY` must be allowed to delete users.
+- Security headers are set in `next.config.ts`. The full Content-Security-Policy (`src/server/security-policy.ts`, via Clerk middleware) is report-only until `CSP_ENFORCE=true`; check sign-in, upload and playback first. Its script rules allow inline scripts, so it is not a strict policy.
+- `src/instrumentation.ts` logs unhandled server errors with their digest, which the error page shows as a reference. Forward them to a monitoring service there.
 - AI prompts carry only creator-preference and idea text fields, never database IDs.
 - `src/server/logger.ts`: JSON lines with event, IDs, error class and code. Messages and stacks are omitted on purpose. No external log or alert service is connected.
+
+### Global AI spending limit
+Server environment only: `AI_GLOBAL_DAILY_BUDGET_USD`, `AI_GLOBAL_MONTHLY_BUDGET_USD` (rolling 24 hours and 30 days; unset means no limit, `0` stops all generation) and `AI_MODEL_PRICES` (JSON, USD per million input and output tokens for every configured model). Changing them takes a restart or redeploy. Before each provider call the worst-case cost is reserved in `ai_usage` under a database lock, then replaced by the reported token cost. A timeout or unreadable answer keeps the reservation, because the provider may still bill it. Invalid or missing price settings block generation. This is an estimate, not the provider's invoice: also set a budget alert with the provider.
+
+### Account deletion and retention
+A request locks the workspace at once (pages redirect, APIs return 401) and can be cancelled for 30 days. The purge removes stored videos, then the Clerk identity, then the user and solely owned workspaces with all their content; an incomplete step is retried on the next run. Kept: `account_deletions` (internal user ID, dates, status) and `ai_usage` (internal workspace and run IDs, model, tokens, cost). Neither has a retention end date yet. Database backups, server logs and provider-side data follow those services' own retention. No legal compliance has been verified.
 
 ## Failure handling
 Bounded retries and timeouts for AI calls. Future background jobs must be idempotent and record their last success.

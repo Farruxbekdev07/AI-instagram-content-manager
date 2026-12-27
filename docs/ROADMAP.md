@@ -7,10 +7,15 @@ Priorities for AI Creator Infrastructure. Each phase depends on the ones named.
 - [x] Cleanup route accepts authenticated GET and POST
 - [x] Structured error logging and health endpoint
 - [x] Migration history check in CI
+- [x] Global AI spending limit; failed generations are free
+- [x] Account deletion with 30-day recovery
+- [x] Write rate limits, paged lists, report-only Content-Security-Policy
+- [ ] Apply migration 0002 to staging, set budgets and model prices
+- [ ] Verify and then enforce the Content-Security-Policy
 - [ ] Choose a hosting platform and schedule cleanup
 - [ ] Verify Clerk, Neon, Gemini, and the storage bucket in staging
 - [ ] Error monitoring and alerts
-- [ ] Real privacy policy and terms; legal review of data residency
+- [ ] Legal review of the draft privacy policy and terms, retention periods and data residency
 
 ## P1 — Durable jobs (after P0)
 - [ ] Queue, retries, provider webhooks, reconciliation

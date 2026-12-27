@@ -8,7 +8,7 @@ import { DraftForm } from "./draft-form";
 
 const field = "mt-1 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-brand";
 
-export function ContentGenerator({ ideas }: { ideas: ContentIdea[] }) {
+export function ContentGenerator({ ideas }: { ideas: Pick<ContentIdea, "id" | "title">[] }) {
   const { state, pending, formProps } = usePreservedActionForm(generateContentAction, { retainData: true });
   const [requestKey, setRequestKey] = useState("");
   useEffect(() => { setRequestKey(crypto.randomUUID()); }, [state]);

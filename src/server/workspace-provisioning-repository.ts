@@ -35,7 +35,8 @@ export class DrizzleProvisioningRepository implements ProvisioningRepository {
             .select({ workspace: workspaces })
             .from(workspaceMembers)
             .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
-            .where(eq(workspaceMembers.userId, userId))
+            // Only owners: there is no permission model for other roles yet.
+            .where(and(eq(workspaceMembers.userId, userId), eq(workspaceMembers.role, "owner")))
             .orderBy(workspaces.createdAt)
             .limit(1);
           return row?.workspace ?? null;

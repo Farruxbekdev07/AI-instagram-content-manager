@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
-  bigint, doublePrecision,
+  bigint, doublePrecision, numeric,
   check,
   foreignKey,
   index,
@@ -301,7 +301,8 @@ export const aiUsageUnits = pgTable(
     usageId: uuid("usage_id").notNull(),
     unit: text("unit").notNull(),
     quantity: doublePrecision("quantity").notNull(),
-    unitPriceMicros: doublePrecision("unit_price_micros"),
+    /** Micro-USD per unit. Decimal, since a unit can cost under a micro-dollar. */
+    unitPriceMicros: numeric("unit_price_micros", { precision: 24, scale: 6 }),
   },
   (table) => [
     primaryKey({ columns: [table.usageId, table.unit], name: "ai_usage_units_pk" }),

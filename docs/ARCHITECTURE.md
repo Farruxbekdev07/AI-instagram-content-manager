@@ -73,7 +73,7 @@ A request locks the workspace at once (pages redirect, APIs return 401) and can 
 | Model registry | `model-registry.ts` | The only place model names appear: capabilities, modalities, limits, rank, optional price |
 | Routing | `routing.ts` | Quality-first plan; `AI_MODEL` and `AI_FALLBACK_MODEL` (`none` disables) override; explicit selections are not substituted unless allowed |
 | Orchestrator | `orchestrator.ts` | Runs the plan within the deadline and records any fallback |
-| Usage engine | `spending.ts` | Reserve, settle once, release; tokens in `ai_usage`, other units in `ai_usage_units` |
+| Usage engine | `spending.ts`, `money.ts` | Reserve, settle once, release; tokens in `ai_usage`, other units in `ai_usage_units`. Money is computed on whole numbers: quantities and prices to six decimals, each call rounded up once to a micro-dollar, budgets rounded down |
 | Prompts | `prompts/` | Versioned prompts and output schemas; user input only inside a data block |
 | Evaluation | `evaluation.ts` | Semantic evaluator interface; none is registered, so runs say `not_evaluated` |
 

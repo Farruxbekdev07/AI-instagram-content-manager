@@ -29,6 +29,13 @@
       "when": 1798392770603,
       "tag": "0003_ai_usage_units",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798393437270,
+      "tag": "0004_ai_usage_exact_prices",
+      "breakpoints": true
     }
   ]
 }

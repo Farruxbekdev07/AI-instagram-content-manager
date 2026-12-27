@@ -7,6 +7,7 @@ import { isMissingTable } from "@/server/db/errors";
 import { aiUsage, aiUsageUnits } from "@/server/db/schema";
 import { logger } from "@/server/logger";
 import { USAGE_UNITS, type CallUsage, type UsageMeter, type UsageUnit, type UsageUnits } from "./core/types";
+import { formatPriceMicros, parsePriceMicros, toFixedInteger, toQuantity, totalMicros } from "./money";
 import { MODEL_CATALOG, PRICE_FIELDS, type PriceSheet } from "./model-registry";
 
 export type { CallUsage, UsageMeter };
@@ -45,7 +46,8 @@ function spendingConfig() {
     const usd = budgetSchema.safeParse(raw);
     // An unreadable limit must not silently mean "no limit".
     if (!usd.success) throw misconfigured(env);
-    return [{ ms, micros: Math.floor(usd.data * 1_000_000) }];
+    // Rounded down: a limit is never read as larger than written.
+    return [{ ms, micros: Number(toFixedInteger(usd.data, 6, "down")) }];
   });
   const raw = process.env.AI_MODEL_PRICES?.trim();
   let prices: z.infer<typeof pricesSchema> = {};
@@ -69,25 +71,31 @@ function priceSheet(prices: Record<string, PriceSheet>, provider: string, model:
   return prices[model] ?? MODEL_CATALOG.find((entry) => entry.provider === provider && entry.modelId === model)?.pricing;
 }
 
-/** Micro-dollars for one unit. Token prices are per million, so they already are that. */
-function unitPriceMicros(sheet: PriceSheet | undefined, unit: UsageUnit): number | undefined {
+/**
+ * Micro-dollars for one unit, in millionths. Token prices are configured per
+ * million, so their USD figure already is micro-dollars per token.
+ */
+function unitPrice(sheet: PriceSheet | undefined, unit: UsageUnit): bigint | undefined {
   const value = sheet?.[PRICE_FIELDS[unit]];
   if (value === undefined) return undefined;
-  return TOKEN_UNITS.includes(unit) ? value : value * 1_000_000;
+  return toFixedInteger(value, TOKEN_UNITS.includes(unit) ? 6 : 12);
 }
 
 const used = (units: UsageUnits) => USAGE_UNITS.filter((unit) => (units[unit] ?? 0) > 0);
 
 /** Null when any used unit has no price: a partial sum would understate the cost. */
-function costOf(units: UsageUnits, priceOf: (unit: UsageUnit) => number | undefined): number | null {
-  let total = 0;
+function costOf(units: UsageUnits, priceOf: (unit: UsageUnit) => bigint | undefined): number | null {
+  const lines = [];
   for (const unit of used(units)) {
-    const value = priceOf(unit);
-    if (value === undefined) return null;
-    total += units[unit]! * value;
+    const price = priceOf(unit);
+    if (price === undefined) return null;
+    lines.push({ quantity: toQuantity(units[unit]!), price });
   }
-  return Math.ceil(total);
+  return totalMicros(lines);
 }
+
+/** Stored form of a unit price: exact decimal text, or null when unpriced. */
+const storedPrice = (price: bigint | undefined) => (price === undefined ? null : formatPriceMicros(price));
 
 /** A stable ID for one provider call, so the primary key refuses a second reservation. */
 function reservationId(workspaceId: string, runId: string, operationKey: string): string {
@@ -119,7 +127,10 @@ export async function settleUsage({ workspaceId, id, usage }: { workspaceId: str
   // Releasing and keeping a reservation must work even if the price settings have since broken.
   const sheet = usage.kind === "actual" ? priceSheet(spendingConfig().prices, row.provider, row.model) : undefined;
   // Unit prices fixed at reservation time win over today's configuration.
-  const priceOf = (unit: UsageUnit) => reservedUnits.find((item) => item.unit === unit)?.unitPriceMicros ?? unitPriceMicros(sheet, unit);
+  const priceOf = (unit: UsageUnit) => {
+    const reserved = reservedUnits.find((item) => item.unit === unit)?.unitPriceMicros;
+    return reserved == null ? unitPrice(sheet, unit) : parsePriceMicros(reserved);
+  };
   const computed = usage.kind === "actual" ? costOf(units, priceOf) : usage.kind === "none" ? 0 : row.costMicros;
   // Usage that cannot be priced keeps the reservation counted.
   const costMicros = computed ?? row.costMicros;
@@ -137,7 +148,7 @@ export async function settleUsage({ workspaceId, id, usage }: { workspaceId: str
     try {
       for (const unit of changed) {
         const quantity = units[unit] ?? 0;
-        await getDb().insert(aiUsageUnits).values({ usageId: id, unit, quantity, unitPriceMicros: priceOf(unit) })
+        await getDb().insert(aiUsageUnits).values({ usageId: id, unit, quantity, unitPriceMicros: storedPrice(priceOf(unit)) })
           .onConflictDoUpdate({ target: [aiUsageUnits.usageId, aiUsageUnits.unit], set: { quantity } });
       }
     } catch (error) {
@@ -156,12 +167,12 @@ export function createUsageMeter({ workspaceId, runId }: { workspaceId: string; 
     async reserve({ provider, model, bound, operationKey }) {
       const { limits, prices } = spendingConfig();
       const sheet = priceSheet(prices, provider, model);
-      const reserved = costOf(bound, (unit) => unitPriceMicros(sheet, unit));
+      const reserved = costOf(bound, (unit) => unitPrice(sheet, unit));
       if (limits.length && (reserved === null || !used(bound).length)) throw misconfigured(`AI_MODEL_PRICES:${model.slice(0, 60)}`);
       const id = operationKey ? reservationId(workspaceId, runId, operationKey) : randomUUID();
       const row = { id, workspaceId, runId, provider, model, costMicros: reserved };
       const extra = used(bound).filter((unit) => !TOKEN_UNITS.includes(unit))
-        .map((unit) => ({ usageId: id, unit, quantity: bound[unit]!, unitPriceMicros: unitPriceMicros(sheet, unit) }));
+        .map((unit) => ({ usageId: id, unit, quantity: bound[unit]!, unitPriceMicros: storedPrice(unitPrice(sheet, unit)) }));
 
       try {
         await getDb().transaction(async (tx) => {

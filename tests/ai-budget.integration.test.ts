@@ -145,4 +145,43 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("global AI budget", () => {
       metadata: { routing: { mode: "auto", reason: "operator_configured", selected: "gemini:test-fallback", fallback: { from: "gemini:test-primary", errorStage: "json_parse", downgrade: "unknown" } }, quality: { semantic: "not_evaluated" } },
     });
   });
+
+  it("stores unit prices exactly and keeps fractional quantities", async () => {
+    vi.stubEnv("AI_MODEL_PRICES", JSON.stringify({ "test-audio": { audioSecond: 0.000123456789, character: 0.0000003, image: 0.1 } }));
+    const workspaceId = await createWorkspace();
+    const { meter } = createUsageMeter({ workspaceId, runId: randomUUID() });
+    await meter.reserve({ provider: "other", model: "test-audio", bound: { audioSeconds: 12.345, characters: 1_000_001, images: 3 } });
+    const [held] = await usage(workspaceId);
+    // 12.345 x 123.456789 + 1000001 x 0.3 + 3 x 100000, rounded up once.
+    expect(held.costMicros).toBe(601_525);
+    const units = await getDb().select().from(aiUsageUnits).where(eq(aiUsageUnits.usageId, held.id));
+    expect(units.map((row) => [row.unit, row.quantity, row.unitPriceMicros]).sort()).toEqual([
+      ["audioSeconds", 12.345, "123.456789"], ["characters", 1_000_001, "0.300000"], ["images", 3, "100000.000000"],
+    ]);
+  });
+
+  it("settles from the stored price once, even when callbacks arrive together", async () => {
+    vi.stubEnv("AI_MODEL_PRICES", JSON.stringify({ "test-audio": { audioSecond: 0.0000001 } }));
+    const workspaceId = await createWorkspace();
+    await createUsageMeter({ workspaceId, runId: randomUUID() }).meter.reserve({ provider: "other", model: "test-audio", bound: { audioSeconds: 100 } });
+    const [held] = await usage(workspaceId);
+    vi.stubEnv("AI_MODEL_PRICES", "{}");
+    const settle = () => settleUsage({ workspaceId, id: held.id, usage: { kind: "actual", units: { audioSeconds: 70.5 } } });
+    const results = await Promise.all([settle(), settle(), settle()]);
+    expect(results.filter((result) => result.applied)).toHaveLength(1);
+    // 70.5 x 0.1 = 7.05 micro-dollars, rounded up.
+    expect(await usage(workspaceId)).toMatchObject([{ costMicros: 8, outcome: "billed" }]);
+    expect(await settle()).toMatchObject({ applied: false });
+    expect(await usage(workspaceId)).toMatchObject([{ costMicros: 8 }]);
+  });
+
+  it("allows spending up to exactly the written limit", async () => {
+    // 0.000007 USD is 7 micro-dollars; 70 units at 0.1 cost exactly 7.
+    vi.stubEnv("AI_GLOBAL_DAILY_BUDGET_USD", "0.000007");
+    vi.stubEnv("AI_MODEL_PRICES", JSON.stringify({ "test-audio": { audioSecond: 0.0000001 } }));
+    const { meter } = createUsageMeter({ workspaceId: await createWorkspace(), runId: randomUUID() });
+    const call = { provider: "other", model: "test-audio" };
+    await meter.reserve({ ...call, bound: { audioSeconds: 70 } });
+    await expect(meter.reserve({ ...call, bound: { audioSeconds: 0.000001 } })).rejects.toBeInstanceOf(AiBudgetError);
+  });
 });

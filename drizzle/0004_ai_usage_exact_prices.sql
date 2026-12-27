@@ -1,0 +1,1 @@
+ALTER TABLE "ai_usage_units" ALTER COLUMN "unit_price_micros" SET DATA TYPE numeric(24, 6);

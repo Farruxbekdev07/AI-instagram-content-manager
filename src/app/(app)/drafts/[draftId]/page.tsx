@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { z } from "zod";
 import { DraftActions, RestoreRevisionForm } from "@/features/drafts/draft-actions";
 import { DraftForm } from "@/features/drafts/draft-form";
 import { DrizzleContentRepository } from "@/server/content-repository";
@@ -8,6 +9,8 @@ import { resolveWorkspaceContext } from "@/server/workspace-context";
 
 export default async function DraftDetailPage({ params }: { params: Promise<{ draftId: string }> }) {
   const [{ draftId }, { workspace }] = await Promise.all([params, resolveWorkspaceContext()]);
+  // A malformed ID would otherwise reach PostgreSQL and fail as a server error.
+  if (!z.string().uuid().safeParse(draftId).success) notFound();
   const content = new DrizzleContentRepository(getDb());
   const [draft, revisions, ideas] = await Promise.all([
     content.getDraft(workspace.id, draftId),

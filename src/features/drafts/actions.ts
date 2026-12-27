@@ -12,6 +12,7 @@ import { creatorProfiles, contentIdeas } from "@/server/db/schema";
 import { eq, and } from "drizzle-orm";
 import { AiDuplicateRequestError, AiQuotaError, generateContent, type ContentFormat } from "@/server/ai/content-generator";
 import { AiProviderError } from "@/server/ai/providers/gemini";
+import { logger } from "@/server/logger";
 
 const draftSchema = z.object({
   id: z.union([z.literal(""), z.string().uuid()]).optional(),
@@ -81,8 +82,10 @@ export async function generateContentAction(_previous: FormActionState, formData
     if (error instanceof AiDuplicateRequestError) return { status: "error", message: "This request was already submitted. Start a new generation if you still need content." };
     if (error instanceof AiProviderError) {
       console.error("[ai-generation]", JSON.stringify({ event: "content_action_failed", correlationId: error.correlationId, stage: error.stage, modelId: error.modelId, providerRole: error.providerRole, attempt: error.attempt, durationMs: error.durationMs, httpStatus: error.httpStatus, providerCode: error.providerCode, providerStatus: error.providerStatus, sanitizedErrorMessage: error.message }));
+    } else {
+      logger.error("content_action_failed", error, { correlationId, workspaceId: workspace.id });
     }
-    return { status: "error", message: "Content generation failed. Check the AI provider configuration and try again." };
+    return { status: "error", message: `Content generation failed. Try again. Reference: ${correlationId}.` };
   }
 }
 

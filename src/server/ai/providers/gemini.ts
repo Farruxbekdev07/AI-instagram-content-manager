@@ -22,6 +22,14 @@ const blockedSchema = z.union([
   z.object({ candidates: z.array(z.object({ finishReason: z.enum(["SAFETY", "RECITATION", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"]) })).min(1) }),
 ]);
 
+/**
+ * Gemini 3 thinks before answering and the thinking counts against
+ * maxOutputTokens, so it is kept low. Its sampling parameters are deprecated.
+ */
+const modelSettings = (model: string) => (model.startsWith("gemini-3") ? { thinkingConfig: { thinkingLevel: "low" } } : { temperature: 0.75 });
+const truncatedSchema = z.object({ candidates: z.array(z.object({ finishReason: z.literal("MAX_TOKENS") })).min(1) });
+const TRUNCATED_MESSAGE = "Gemini cut the answer off before it finished. Try again with fewer items.";
+
 const MAX_RETRIES = 3;
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 const BASE_DELAY_MS = 500;
@@ -109,7 +117,7 @@ async function generateWithModel<T>(input: StructuredRequest<T>): Promise<Struct
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: input.system }] },
           contents: [{ role: "user", parts: [{ text: input.prompt }] }],
-          generationConfig: { responseMimeType: "application/json", temperature: 0.75, maxOutputTokens: input.maxOutputTokens },
+          generationConfig: { responseMimeType: "application/json", maxOutputTokens: input.maxOutputTokens, ...modelSettings(input.model) },
         }),
       });
 
@@ -148,7 +156,7 @@ async function generateWithModel<T>(input: StructuredRequest<T>): Promise<Struct
         : { kind: "unknown" });
       const payload = responseSchema.safeParse(responseBody);
       if (!payload.success) {
-        const message = "Gemini returned a response with an unexpected structure.";
+        const message = truncatedSchema.safeParse(responseBody).success ? TRUNCATED_MESSAGE : "Gemini returned a response with an unexpected structure.";
         logProviderAttempt({ correlationId: input.correlationId, modelId: input.model, providerRole: input.providerRole, attempt, httpStatus: response.status, geminiErrorStatus: null, sanitizedErrorMessage: message, requestDurationMs: Date.now() - attemptStartedAt, outcome: "invalid_response" });
         logSafeDiagnostic({ event: "provider_response_error", correlationId: input.correlationId, modelId: input.model, attempt, durationMs: Date.now() - attemptStartedAt, stage: "response_envelope", httpStatus: response.status, issuePaths: payload.error.issues.map((issue) => issue.path.join(".")).slice(0, 12), providerErrorMessage: message });
         throw new AiProviderError({ message, correlationId: input.correlationId, stage: "response_envelope", fallbackEligible: !blockedSchema.safeParse(responseBody).success, httpStatus: response.status, modelId: input.model, providerRole: input.providerRole, attempt, durationMs: Date.now() - startedAt });
@@ -156,7 +164,7 @@ async function generateWithModel<T>(input: StructuredRequest<T>): Promise<Struct
       const text = payload.data.candidates[0]?.content.parts.map((part) => part.text).join("\n");
       let json: unknown;
       try { json = JSON.parse(text ?? ""); } catch {
-        const message = "Gemini returned content that was not valid JSON.";
+        const message = truncatedSchema.safeParse(responseBody).success ? TRUNCATED_MESSAGE : "Gemini returned content that was not valid JSON.";
         logProviderAttempt({ correlationId: input.correlationId, modelId: input.model, providerRole: input.providerRole, attempt, httpStatus: response.status, geminiErrorStatus: null, sanitizedErrorMessage: message, requestDurationMs: Date.now() - attemptStartedAt, outcome: "invalid_response" });
         logSafeDiagnostic({ event: "provider_response_error", correlationId: input.correlationId, modelId: input.model, attempt, durationMs: Date.now() - attemptStartedAt, stage: "json_parse", httpStatus: response.status, providerErrorMessage: message });
         throw new AiProviderError({ message, correlationId: input.correlationId, stage: "json_parse", fallbackEligible: true, httpStatus: response.status, modelId: input.model, providerRole: input.providerRole, attempt, durationMs: Date.now() - startedAt });

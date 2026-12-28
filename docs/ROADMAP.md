@@ -1,6 +1,31 @@
 # Development roadmap
 
-Priorities for AI Creator Infrastructure. Each phase depends on the ones named.
+Priorities for the AI Instagram Video Studio MVP, in order.
+
+## M0 — Product foundation recovery
+- [x] Idea generation: tolerant output validation, thinking budget, clear errors
+- [x] Video upload explains missing configuration; preview, download, delete
+- [x] Publish to Instagram review screen, Download and Edit on every completed video
+- [ ] Verify idea generation and uploads with the real staging services
+
+## M1 — Script and Storyboard Studio
+- [ ] Idea → Script → Storyboard, editable and saved per workspace
+
+## M2 — Video generation
+- [ ] First real provider behind the job foundation, output copied to private storage
+- [ ] Basic edit and export
+
+## M3 — Publish to Instagram (optional module, [design](PUBLISHING.md))
+- [ ] Meta app, access review and feasibility check (start early: it can take weeks)
+- [ ] Connect account and Publish Now
+
+## M4 — Copilot, then AutoPilot
+- [ ] Scheduling with approval, then automation rules; agent runtime that enforces the registry
+
+## Deferred (universal expansion)
+Service catalog, second providers, UZS wallet and payments, admin panel, analytics, other platforms.
+
+The sections below are the engineering checklists behind these milestones.
 
 ## P0 — Production readiness (in progress)
 - [x] Video deletion with quota release
@@ -22,35 +47,6 @@ Priorities for AI Creator Infrastructure. Each phase depends on the ones named.
 - [ ] Create the Trigger.dev project, set its variables and deploy the tasks
 - [ ] First real asynchronous provider adapter, with output storage
 - [ ] Provider webhooks and invoice reconciliation
-
-## P2 — Catalog and provider registry (after P0)
-- [x] Provider contract, model registry, routing, usage units, versioned prompts (Gemini only)
-- [ ] Service catalog, a second provider, price data, admin-managed registry
-
-## P3 — Wallet (after P2)
-- [ ] UZS ledger, reservation, settlement, metering
-
-## P4 — Video mini-app (after P1 and P3)
-- [ ] Text-to-video and image-to-video, closed beta
-
-## P5 — Payments and admin (after P3)
-- [ ] Local payment providers, admin panel, audit log
-- [ ] Paid launch after legal review and smoke tests
-
-## P6 — Auto, Advanced, avatar (after P4)
-
-## Multi-agent runtime (not started)
-- [x] Publishing agent capabilities declared in the registry
-- [ ] Runtime that enforces the registry; no social integration in this milestone
-
-## Publishing and automation (after P1) — [design](PUBLISHING.md)
-- [ ] Meta app, access review and API feasibility check (start early)
-- [ ] Connect account and Publish Now (manual mode)
-- [ ] Scheduling with approval
-- [ ] Automation rules and monitoring
-
-## Later
-Instagram analytics through official Meta APIs, recommendations, team collaboration.
 
 ## Completed foundation
 - [x] Next.js/TypeScript app, Clerk authentication, workspace ownership, CI

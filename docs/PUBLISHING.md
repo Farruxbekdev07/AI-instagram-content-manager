@@ -1,10 +1,14 @@
 # Social publishing and automation
 
-**Status: designed, not implemented.** The repository has the agent definitions (`src/server/agents/registry.ts`), the adapter contract (`src/server/publishing/types.ts`) and the authorization policy (`src/server/publishing/policy.ts`, tested). Nothing calls them. There are no tables, screens, account connection or Meta API calls, and no agent runtime.
+**Status: review screen only; posting is not implemented.** `/videos/[id]/publish` shows the video and the exact caption, with Connect Instagram and Publish Now disabled. `publishing/connection.ts` always reports no account. The agent definitions (`src/server/agents/registry.ts`), adapter contract (`publishing/types.ts`) and authorization policy (`publishing/policy.ts`, tested) exist but nothing calls them. There are no publishing tables, account connection, Meta API calls or agent runtime.
+
+When the connection is built: return the account from `connection.ts`, and add a Publish Now server action that records the authorization with a fingerprint of the caption and video, asks `decidePublish`, and runs a publishing job that reports each status.
 
 A product module of its own: it publishes content that was generated, written by hand or uploaded, and does not depend on AI generation.
 
 ## Modes (per connected account)
+Product names: `manual` is Manual, `approval` is Copilot, `automatic` is AutoPilot.
+
 | Mode | Publish Now | Scheduled after approval | Scheduled by rule, unreviewed |
 |---|---|---|---|
 | `manual` (automation off, default) | yes | no | no |

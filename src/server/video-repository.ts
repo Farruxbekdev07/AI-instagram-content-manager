@@ -144,3 +144,15 @@ export async function deleteCleanedVideoAsset(assetId: string, workspaceId?: str
     .returning({ id: videoAssets.id });
   return Boolean(deleted);
 }
+
+/** Only a verified video can be previewed, edited or published. */
+export const isCompletedVideo = (asset: { status: string }) => asset.status === "uploaded" || asset.status === "ready";
+
+export async function saveVideoPost(workspaceId: string, assetId: string, post: { title: string; caption: string; hashtags: string[] }) {
+  const [asset] = await getDb().update(videoAssets)
+    // Merged, so what upload verification recorded stays. The text cast stops the driver encoding the JSON twice.
+    .set({ metadata: sql`${videoAssets.metadata} || ${JSON.stringify({ post })}::text::jsonb`, updatedAt: new Date() })
+    .where(and(eq(videoAssets.workspaceId, workspaceId), eq(videoAssets.id, assetId), inArray(videoAssets.status, ["uploaded", "ready"])))
+    .returning({ id: videoAssets.id });
+  return Boolean(asset);
+}

@@ -15,8 +15,10 @@ External scheduler (not configured) -> cleanup route
 ```
 All work runs inside a request.
 
-## Target (not implemented)
-Service catalog and mini-apps, a capability-based provider registry, durable background jobs for video generation, a UZS wallet ledger, payment callbacks, and an admin area, all inside the same monolith.
+## Target: focused MVP, universal architecture
+The MVP is one workflow ([PRD.md](PRD.md)): idea, script, storyboard, video generation, upload/edit, export and optional publishing. Manual, Copilot and AutoPilot map to the publishing modes `manual`, `approval` and `automatic`.
+
+The seams that allow later expansion already exist and are the only ones kept: provider adapters and a model registry for AI, the job runner for long work, the publisher adapter with its authorization gate, and the declarative agent registry. New platforms or agents plug into these when a feature needs them. No multi-agent runtime, catalog or wallet is built.
 
 ## Boundaries
 - UI never calls AI vendors or Meta directly.
@@ -45,8 +47,10 @@ M1 does not call AI or Meta, upload files, or run background jobs. `generation_r
 - AI calls stay in `src/server/ai`; the Gemini REST adapter is independent from generation/use-case orchestration and validates provider JSON with Zod.
 - Server Actions resolve the Clerk workspace before calling generation or content persistence. A workspace-scoped advisory lock protects the rolling 20/day generation quota (failed runs are free) and the attempt limits.
 - Successful and failed generation runs are stored with provider, model, latency, prompt/schema version, status, and validated output metadata. Saved ideas and drafts may reference the originating run through composite workspace foreign keys.
-- Video uploads use short-lived S3-compatible signed URLs. Browser uploads go directly to private object storage; the server verifies object size and content type before marking an asset uploaded. Workspace-scoped download URLs expire after five minutes.
-- Video duration and dimensions are decoded in the browser and recorded as client-reported metadata. Transcoding, server-side media probing, malware scanning, and background processing are future work.
+- Video uploads use short-lived S3-compatible signed URLs. Browser uploads go directly to private object storage; the server verifies object size, content type and container signature before marking an asset uploaded. `video-upload-status.ts` decides, for both the page and the API, whether uploads can start.
+- Preview and download go through a workspace-authorized route that redirects to a five-minute signed URL; `?download=1` asks storage to send the file as an attachment.
+- A video's title, caption and hashtags are stored in `video_assets.metadata.post`.
+- Video duration and dimensions are not recorded. Transcoding, media probing, malware scanning and video editing are future work.
 
 ## Video deletion and cleanup
 `DELETE /api/videos/:assetId` first marks the row (scoped to the workspace), which blocks completion and download, then removes the object. A signed upload URL lasts five minutes and an upload started just before expiry can finish later, so a row younger than one hour is kept and still counts against the quota. Cleanup removes the object again and then the row. Failed object deletions are retried the same way. With bucket versioning enabled a delete only adds a marker, so versioning must be off or paired with a lifecycle rule.

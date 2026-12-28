@@ -1,28 +1,37 @@
 # Product vision
 
 ## Vision
-AI Creator Infrastructure: a unified, national-first AI platform where people in Uzbekistan and Central Asia create content with one account, one library, and one wallet.
+**AI Instagram Video Studio, powered by AI agents.** A creator goes from an idea to a published Reel in one place.
 
-The repository keeps its original name, `AI-instagram-content-manager`; Instagram content is the first area covered, not the limit of the product.
+**Focused MVP, universal architecture:** the product does one workflow well. The architecture can later take other platforms and specialised agents, but we do not build a universal platform now.
+
+## Core workflow
+Idea → Script → Storyboard → Video generation → Upload/Edit → Preview/Export → Publish to Instagram
+
+A creator can enter the workflow at any step, for example by writing their own idea or uploading their own video.
 
 ## Target users
-Creators, influencers, faceless video creators, SMM freelancers, agencies, and small businesses.
+Instagram creators, faceless video creators, SMM freelancers and small businesses, first in Uzbekistan and Central Asia.
 
-## Product decisions
-- One account, dashboard, service catalog, project library, and wallet.
-- Every AI service is an independent mini-app listed in one catalog.
-- Video: text-to-video, image-to-video, and an AI avatar / virtual presenter.
-- **Auto** mode picks a provider; **Advanced** mode lets the user choose one.
-- Usage-based prepaid wallet in UZS. No mandatory subscription.
-- National-first: local language, currency, and payment methods.
+## Ways of working
+| Mode | What it means | Publishing |
+|---|---|---|
+| **Manual** | The creator does each step; AI is optional | Publish Now only |
+| **Copilot** | AI proposes each step; the creator reviews and approves | Publish Now, or a schedule the creator approves |
+| **AutoPilot** | Agents run steps by rules the creator switched on | By those rules, never otherwise |
 
-Which of these exist today is tracked in [ROADMAP.md](ROADMAP.md). The catalog, mini-apps, video generation, provider selection, and wallet are **not implemented yet**.
+Only Manual, with AI suggestions for ideas and text, exists today.
 
 ## Principles
-- Never promise virality or guaranteed growth.
-- Official platform APIs only; no scraping and no invented metrics.
+- Never publish without the owner's explicit authorization.
+- Never show fake results: no simulated video generation, uploads or publishing.
+- Publishing is an optional module; creating content works without an Instagram account.
+- Official platform APIs only; no scraping, no invented metrics, no promises of virality.
 - Tenant isolation and private storage by default.
 
+## Later
+Other platforms and specialised agents. A service catalog, provider choice and a prepaid UZS wallet remain candidates, to be decided after the video workflow has users.
+
 ## Open questions
-- Which service do users pay for first?
+- Which step will users pay for first?
 - Data-residency and payment requirements for Uzbekistan need legal review before launch.

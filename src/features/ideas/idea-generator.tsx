@@ -16,7 +16,7 @@ export function IdeaGenerator() {
   const ideas = Array.isArray(state.data?.ideas) ? state.data.ideas as GeneratedIdea[] : [];
   return <section className="mb-8 rounded-2xl border border-line bg-white p-6 shadow-panel">
     <h2 className="font-semibold">Generate ideas with AI</h2>
-    <p className="mt-1 text-sm text-muted">Uses your creator profile and supports Uzbek, Russian, and English.</p>
+    <p className="mt-1 text-sm text-muted">Leave the topic empty for suggestions from your creator profile, or type your own topic. Uzbek, Russian and English.</p>
     <form {...formProps} className="mt-5 grid gap-4 sm:grid-cols-4">
       <input type="hidden" name="requestKey" value={requestKey} />
       <label className="text-sm font-medium sm:col-span-2">Topic or seed (optional)<input className={field} name="topic" maxLength={300} placeholder="For example, affordable meal prep" /></label>

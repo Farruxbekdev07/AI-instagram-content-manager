@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-export function DeleteVideoButton({ assetId, fileName }: { assetId: string; fileName: string }) {
+export function DeleteVideoButton({ assetId, fileName, redirectTo }: { assetId: string; fileName: string; redirectTo?: string }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -16,6 +16,8 @@ export function DeleteVideoButton({ assetId, fileName }: { assetId: string; file
       const response = await fetch(`/api/videos/${assetId}`, { method: "DELETE" });
       // 404 means it is already gone, which is what the user asked for.
       if (!response.ok && response.status !== 404) throw new Error();
+      // The video's own page no longer exists, so it cannot be refreshed.
+      if (redirectTo) router.push(redirectTo);
       router.refresh();
     } catch {
       setError("Could not delete the video. Try again.");

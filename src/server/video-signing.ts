@@ -4,7 +4,7 @@ export type SigningConfig = { endpoint: string; region: string; bucket: string; 
 const encode = (value: string) => encodeURIComponent(value).replace(/[!'()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
 const hmac = (key: Buffer | string, value: string) => createHmac("sha256", key).update(value).digest();
 
-export function createPresignedObjectUrl(config: SigningConfig, input: { key: string; method: "PUT" | "GET" | "HEAD" | "DELETE"; contentType?: string; contentLength?: number; ifNoneMatch?: boolean; expiresSeconds?: number; now?: Date }): string {
+export function createPresignedObjectUrl(config: SigningConfig, input: { key: string; method: "PUT" | "GET" | "HEAD" | "DELETE"; contentType?: string; contentLength?: number; ifNoneMatch?: boolean; expiresSeconds?: number; now?: Date; downloadFileName?: string }): string {
   const expiresSeconds = input.expiresSeconds ?? 600;
   if (!Number.isInteger(expiresSeconds) || expiresSeconds < 1 || expiresSeconds > 604800) {
     throw new Error("Presigned URL expiry must be an integer between 1 and 604800 seconds.");
@@ -29,6 +29,11 @@ export function createPresignedObjectUrl(config: SigningConfig, input: { key: st
     "X-Amz-Expires": String(expiresSeconds),
     "X-Amz-SignedHeaders": signedHeaders,
   };
+  // Without this a cross-origin redirect plays the video instead of saving it.
+  if (input.downloadFileName) {
+    const ascii = input.downloadFileName.replace(/[^\x20-\x7e]|["\\]/g, "_");
+    params["response-content-disposition"] = `attachment; filename="${ascii}"; filename*=UTF-8''${encode(input.downloadFileName.replace(/\p{Surrogate}/gu, "_"))}`;
+  }
   const query = Object.keys(params).sort().map((name) => `${encode(name)}=${encode(params[name])}`).join("&");
   const headers = `${length ? `content-length:${length}\n` : ""}${input.contentType ? `content-type:${input.contentType}\n` : ""}host:${url.host}\n${input.ifNoneMatch ? "if-none-match:*\n" : ""}`;
   const canonical = `${input.method}\n${url.pathname}\n${query}\n${headers}\n${signedHeaders}\nUNSIGNED-PAYLOAD`;

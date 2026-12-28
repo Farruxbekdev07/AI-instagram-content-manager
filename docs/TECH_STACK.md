@@ -9,7 +9,7 @@
 | Auth | Clerk | Chosen for M1 speed; provider identity maps to an internal user UUID |
 | Validation | Zod | Request and AI response validation |
 | AI | Provider abstraction; Gemini first | Benchmark quality, latency, and cost |
-| Jobs | Not chosen (Inngest or Trigger.dev are candidates) | Required before video generation |
+| Jobs | Trigger.dev | Code in place; project not yet set up |
 | Storage | S3-compatible (Cloudflare R2 is a candidate) | Private video assets; bucket not yet verified |
 | Hosting | Not decided | No deployment or scheduler is configured in the repository |
 | Video generation | fal.ai preferred first provider, behind an adapter | Not integrated |

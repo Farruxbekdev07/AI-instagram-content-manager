@@ -1,13 +1,13 @@
 # AI Instagram Content Manager
 
-The first stage of **AI Creator Infrastructure**: a national-first AI platform for creators, faceless video creators, SMM freelancers, agencies, and small businesses in Uzbekistan and Central Asia.
+**AI Instagram Video Studio, powered by AI agents:** idea → script → storyboard → video → export → publish. Built for creators in Uzbekistan and Central Asia. See [docs/PRODUCT_VISION.md](docs/PRODUCT_VISION.md).
 
 ## Available today
 - Creator profile, saved ideas, drafts with revision history
 - Gemini-backed idea and content generation
-- Private video library (upload, download, delete)
+- Private video library (upload, preview, caption and hashtags, download, delete)
 
-Planned and **not implemented**: service catalog, video generation, provider selection, prepaid UZS wallet, payments, admin panel, Instagram analytics. See [docs/ROADMAP.md](docs/ROADMAP.md).
+Planned and **not implemented**: storyboard studio, video generation and editing, Instagram connection and publishing, Copilot and AutoPilot, analytics, payments. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Run locally
 Requirements: Node.js 20.9+ and npm.

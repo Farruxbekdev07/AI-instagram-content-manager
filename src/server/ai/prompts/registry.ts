@@ -20,14 +20,15 @@ export const dataBlock = (value: unknown) => `<creator_data>\n${JSON.stringify(v
  */
 export const PROMPTS = {
   ideas: {
-    version: "ideas-v2",
+    version: "ideas-v3",
     outputSchemaVersion: "m2-v1",
     system: SYSTEM,
     schema: ideasSchema,
     // Room for every idea in Cyrillic or Uzbek text, which needs more tokens than English.
-    maxOutputTokens: (count: number) => Math.min(8192, 2048 + 768 * count),
+    // Thinking tokens count against this limit too, so leave room for them.
+    maxOutputTokens: (count: number) => Math.min(8192, 4096 + 768 * count),
     build: (input: { count: number; language: Language; context: Record<string, unknown> }) =>
-      `Generate ${input.count} distinct Instagram content ideas in ${LANGUAGES[input.language]}. Each idea must include title, description, targetAudience, contentFormat (reel/carousel/post/story), hook, angle, an outline array, callToAction, and rationale. Return an object with an "ideas" array.\n${dataBlock(input.context)}`,
+      `Generate ${input.count} distinct Instagram content ideas in ${LANGUAGES[input.language]}. Each idea must include title, description, targetAudience, contentFormat (reel/carousel/post/story), hook, angle, an outline array of 2 to 8 short strings, callToAction, and rationale. Keep title under 140 characters, targetAudience and callToAction under 300, hook and angle under 500, rationale under 800. Return an object with an "ideas" array.\n${dataBlock(input.context)}`,
   },
   content: {
     version: "content-v2",

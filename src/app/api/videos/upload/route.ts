@@ -5,6 +5,7 @@ import { logger } from "@/server/logger";
 import { cleanupExpiredVideoUploads } from "@/server/video-cleanup";
 import { chargeOversizedUpload, findPendingVideoAsset, markVideoUploaded, reserveVideoUpload, UPLOAD_RETRY_AFTER_SECONDS } from "@/server/video-repository";
 import { createPresignedObjectUrl, getObjectStorageConfig } from "@/server/video-storage";
+import { getVideoUploadStatus } from "@/server/video-upload-status";
 import { resolveApiWorkspaceContext } from "@/server/workspace-context";
 import { matchesVideoSignature, type SupportedVideoContentType } from "@/server/video-format";
 
@@ -75,9 +76,12 @@ export async function POST(request: Request) {
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Invalid video upload request." }, { status: 400 });
 
-  // Production stays closed until the real bucket has passed `npm run storage:verify`.
-  if (parsed.data.operation === "prepare" && process.env.NODE_ENV === "production" && process.env.VIDEO_UPLOADS_ENABLED !== "true") {
-    return NextResponse.json({ error: "Video uploads are not enabled yet." }, { status: 503 });
+  if (parsed.data.operation === "prepare") {
+    const status = getVideoUploadStatus();
+    if (!status.ready) {
+      logger.warn("video_upload_unavailable", { workspaceId: workspace.id });
+      return NextResponse.json({ error: status.message }, { status: 503 });
+    }
   }
 
   try {

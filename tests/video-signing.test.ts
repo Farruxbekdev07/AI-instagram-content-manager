@@ -119,3 +119,12 @@ describe("signed upload length", () => {
     for (const value of [0, -1, 1.5]) expect(() => upload(value)).toThrow("positive integer");
   });
 });
+
+describe("download file name", () => {
+  it("is signed into the URL and cannot break the header", () => {
+    const url = new URL(createPresignedObjectUrl({ endpoint: "https://objects.example.test", region: "auto", bucket: "b", accessKeyId: "id", secretAccessKey: "secret" }, { key: "k.mp4", method: "GET", downloadFileName: "O'zbek \"reel\"\r\n.mp4" }));
+    const disposition = url.searchParams.get("response-content-disposition")!;
+    expect(disposition.startsWith('attachment; filename="O\'zbek _reel___.mp4"; filename*=UTF-8\'\'O%27zbek')).toBe(true);
+    expect(disposition).not.toMatch(/[\r\n]/);
+  });
+});

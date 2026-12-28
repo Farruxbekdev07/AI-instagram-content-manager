@@ -82,4 +82,13 @@ describe("video download authorization boundary", () => {
       { key: asset.storageKey, method: "GET", expiresSeconds: 300 },
     );
   });
+
+  it("asks storage to save the file only for an explicit download", async () => {
+    mocks.resolveApiWorkspaceContext.mockResolvedValue({ workspace: { id: "workspace-current" } });
+    mocks.findVideoAsset.mockResolvedValue([{ id: assetId, storageKey: "k.mp4", status: "uploaded", originalFileName: "My reel.mp4" }]);
+
+    await GET(new Request("https://app.example.test/api/videos/download?download=1"), { params: Promise.resolve({ assetId }) });
+
+    expect(mocks.createPresignedObjectUrl).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ downloadFileName: "My reel.mp4" }));
+  });
 });

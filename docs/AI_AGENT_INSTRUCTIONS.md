@@ -3,9 +3,9 @@
 Read this file and relevant product docs before changing architecture.
 
 ## Product constraints
-- The product is AI Creator Infrastructure; see PRODUCT_VISION.md. Instagram content is the first area, not the only one.
-- One account, catalog, library, and prepaid UZS wallet; no mandatory subscription.
-- Services are independent mini-apps; providers are adapters registered by capability.
+- The product is AI Instagram Video Studio; see PRODUCT_VISION.md. Focused MVP, universal architecture: build the video workflow, not a general platform.
+- Manual, Copilot and AutoPilot are the working modes. Nothing is published without the owner's authorization.
+- Providers and platforms are adapters. Never fake generation, upload or publishing.
 - Long-running generation uses durable background jobs, never a request.
 - Content creation must work without an Instagram connection.
 - Analytics uses official permitted Meta data only; never scrape or invent metrics.

@@ -54,6 +54,7 @@ describe("error paths are logged without leaking details", () => {
     mocks.deleteVideoAsset.mockRejectedValue(failure());
     mocks.cleanupExpiredVideoUploads.mockRejectedValue(failure());
     vi.stubEnv("CRON_SECRET", "cron-test-secret");
+    for (const name of ["S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]) vi.stubEnv(name, "set");
 
     const responses = [
       await upload(uploadRequest()),
@@ -86,7 +87,7 @@ describe("upload gate", () => {
     vi.stubEnv("NODE_ENV", "production");
     const response = await upload(uploadRequest());
     expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ error: "Video uploads are not enabled yet." });
+    expect(await response.json()).toEqual({ error: expect.stringContaining("VIDEO_UPLOADS_ENABLED=true") });
     expect(mocks.getObjectStorageConfig).not.toHaveBeenCalled();
   });
 });

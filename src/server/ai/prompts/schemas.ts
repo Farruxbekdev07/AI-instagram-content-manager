@@ -1,19 +1,43 @@
 import { z } from "zod";
 
+/** Cuts an overlong answer instead of rejecting it, without splitting a surrogate pair. */
+const text = (min: number, max: number) => z.preprocess(
+  (value) => (typeof value === "string" ? value.trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, "").trim() : value),
+  z.string().min(min).max(max),
+);
+const FORMAT_ALIASES: Record<string, string> = { reels: "reel", carousels: "carousel", posts: "post", stories: "story" };
+
 /** Version these through the prompt registry when a shape changes. */
 export const ideaSchema = z.object({
-  title: z.string().trim().min(3).max(140),
-  description: z.string().trim().min(5).max(4000),
-  targetAudience: z.string().trim().min(3).max(300),
-  contentFormat: z.preprocess((value) => (typeof value === "string" ? value.trim().toLowerCase() : value), z.enum(["reel", "carousel", "post", "story"])),
-  hook: z.string().trim().min(3).max(500),
-  angle: z.string().trim().min(3).max(500),
-  outline: z.array(z.string().trim().min(1).max(500)).min(2).max(8),
-  callToAction: z.string().trim().min(2).max(300),
-  rationale: z.string().trim().min(3).max(800),
+  title: text(3, 140),
+  description: text(5, 4000),
+  targetAudience: text(3, 300),
+  contentFormat: z.preprocess((value) => {
+    if (typeof value !== "string") return value;
+    const format = value.trim().toLowerCase();
+    return FORMAT_ALIASES[format] ?? format;
+  }, z.enum(["reel", "carousel", "post", "story"])),
+  hook: text(3, 500),
+  angle: text(3, 500),
+  outline: z.preprocess(
+    (value) => (Array.isArray(value) ? value.filter((item) => typeof item !== "string" || item.trim()).slice(0, 8) : value),
+    z.array(text(1, 500)).min(2).max(8),
+  ),
+  callToAction: text(2, 300),
+  rationale: text(3, 800),
 });
-// Surplus items are dropped later instead of failing an otherwise usable answer.
-export const ideasSchema = z.object({ ideas: z.array(ideaSchema).min(1) });
+/**
+ * Unusable ideas are dropped and the usable ones kept; only an answer with none
+ * fails. Surplus items are dropped later.
+ */
+export const ideasSchema = z.object({
+  ideas: z.array(z.unknown())
+    .transform((items) => items.flatMap((item) => {
+      const parsed = ideaSchema.safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    }))
+    .refine((ideas) => ideas.length > 0, "No usable idea."),
+});
 
 /** A hashtag the model formatted badly must not throw away the whole draft. */
 const hashtagsSchema = z.array(z.string()).transform((tags) => tags

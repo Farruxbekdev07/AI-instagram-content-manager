@@ -12,7 +12,19 @@ import { AiDuplicateRequestError, AiQuotaError, AiRateLimitError, generateIdeas 
 import { AiProviderError } from "@/server/ai/providers/gemini";
 import { AiBudgetError } from "@/server/ai/spending";
 import { consumeRateLimit, RATE_LIMITED_MESSAGE } from "@/server/rate-limit";
+import { logger } from "@/server/logger";
 import { contentIdeas, creatorProfiles, generationRuns } from "@/server/db/schema";
+
+const OUTDATED_DATABASE = "The database is missing a required update. Administrator: run the database migrations (npm run db:migrate).";
+
+/** Drizzle wraps the driver error, so the SQLSTATE is usually on `cause`. */
+function errorCode(error: unknown): string | undefined {
+  const source = error as { code?: unknown; cause?: { code?: unknown } | null } | null;
+  const code = source?.cause?.code ?? source?.code;
+  return typeof code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(code) ? code : undefined;
+}
+/** Undefined table or column: the deployed code is ahead of the applied migrations. */
+const schemaOutdated = (error: unknown) => ["42P01", "42703"].includes(errorCode(error) ?? "");
 
 const ideaSchema = z.object({
   id: z.union([z.literal(""), z.string().uuid()]).optional(),
@@ -44,8 +56,9 @@ export async function saveIdeaAction(_previous: FormActionState, formData: FormD
     revalidatePath("/ideas");
     revalidatePath("/dashboard");
     return { ...idleActionState, status: "success", message: id ? "Idea updated." : "Idea saved." };
-  } catch {
-    return { status: "error", message: "We couldn't save this idea. Try again." };
+  } catch (error) {
+    logger.error("idea_save_failed", error, { workspaceId: workspace.id });
+    return { status: "error", message: schemaOutdated(error) ? OUTDATED_DATABASE : "We couldn't save this idea. Try again." };
   }
 }
 
@@ -71,8 +84,9 @@ export async function generateIdeasAction(_previous: FormActionState, formData: 
     if (error instanceof AiBudgetError) return { status: "error", message: "AI generation is temporarily unavailable. Please try again later. You were not charged." };
     if (error instanceof AiDuplicateRequestError) return { status: "error", message: "This request was already submitted. Start a new generation if you still need ideas." };
     const providerError = error instanceof AiProviderError ? error : null;
-    const databaseCode = error && typeof error === "object" && "code" in error && typeof error.code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(error.code) ? error.code : undefined;
+    const databaseCode = errorCode(error);
     console.error("[ai-generation]", JSON.stringify({ event: "idea_action_failed", correlationId, stage: providerError?.stage ?? "workspace_or_database", modelId: providerError?.modelId, providerRole: providerError?.providerRole, attempt: providerError?.attempt, durationMs: providerError?.durationMs, httpStatus: providerError?.httpStatus, providerCode: providerError?.providerCode, providerStatus: providerError?.providerStatus, databaseCode, errorName: error instanceof Error ? error.name : "UnknownError", sanitizedErrorMessage: providerError?.message ?? "Generation failed before a validated provider response." }));
+    if (schemaOutdated(error)) return { status: "error", message: `${OUTDATED_DATABASE} Reference: ${correlationId}.` };
     const status = providerError?.httpStatus ? ` (HTTP ${providerError.httpStatus}${providerError.providerStatus ? `, ${providerError.providerStatus}` : ""})` : "";
     return { status: "error", message: `${providerError?.message ?? "Idea generation failed. Check server diagnostics."}${status} Reference: ${correlationId}.` };
   }
@@ -96,42 +110,54 @@ export async function saveGeneratedIdeaAction(formData: FormData): Promise<FormA
   if (!parsed.success) return notSaved;
   const { workspace } = await resolveWorkspaceContext();
   const { generationRunId, ...idea } = parsed.data;
-  if (!(await consumeRateLimit("ideaWrites", workspace.id))) return { status: "error", message: RATE_LIMITED_MESSAGE };
-  const db = getDb();
-  const [run] = await db
-    .select({ id: generationRuns.id })
-    .from(generationRuns)
-    .where(and(
-      eq(generationRuns.workspaceId, workspace.id),
-      eq(generationRuns.id, generationRunId),
-      eq(generationRuns.taskType, "idea_generation"),
-      eq(generationRuns.status, "succeeded"),
-    ))
-    .limit(1);
-  if (!run) return notSaved;
-  await db.transaction(async (tx) => {
-    // Serialises double submits so one generated idea is stored once.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`idea:${generationRunId}`}, 0))`);
-    const [existing] = await tx.select({ id: contentIdeas.id }).from(contentIdeas).where(and(
-      eq(contentIdeas.workspaceId, workspace.id),
-      eq(contentIdeas.generationRunId, generationRunId),
-      eq(contentIdeas.title, idea.title),
-    )).limit(1);
-    if (existing) return;
-    const [profile] = await tx.select({ id: creatorProfiles.id }).from(creatorProfiles).where(eq(creatorProfiles.workspaceId, workspace.id)).limit(1);
-    await tx.insert(contentIdeas).values({ workspaceId: workspace.id, creatorProfileId: profile?.id ?? null, generationRunId, ...idea });
-  });
-  revalidatePath("/ideas");
-  revalidatePath("/dashboard");
-  return { status: "success", message: "Saved." };
+  try {
+    if (!(await consumeRateLimit("ideaWrites", workspace.id))) return { status: "error", message: RATE_LIMITED_MESSAGE };
+    const db = getDb();
+    const [run] = await db
+      .select({ id: generationRuns.id })
+      .from(generationRuns)
+      .where(and(
+        eq(generationRuns.workspaceId, workspace.id),
+        eq(generationRuns.id, generationRunId),
+        eq(generationRuns.taskType, "idea_generation"),
+        eq(generationRuns.status, "succeeded"),
+      ))
+      .limit(1);
+    if (!run) return notSaved;
+    await db.transaction(async (tx) => {
+      // Serialises double submits so one generated idea is stored once.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`idea:${generationRunId}`}, 0))`);
+      const [existing] = await tx.select({ id: contentIdeas.id }).from(contentIdeas).where(and(
+        eq(contentIdeas.workspaceId, workspace.id),
+        eq(contentIdeas.generationRunId, generationRunId),
+        eq(contentIdeas.title, idea.title),
+      )).limit(1);
+      if (existing) return;
+      const [profile] = await tx.select({ id: creatorProfiles.id }).from(creatorProfiles).where(eq(creatorProfiles.workspaceId, workspace.id)).limit(1);
+      await tx.insert(contentIdeas).values({ workspaceId: workspace.id, creatorProfileId: profile?.id ?? null, generationRunId, ...idea });
+    });
+    revalidatePath("/ideas");
+    revalidatePath("/dashboard");
+    return { status: "success", message: "Saved." };
+  } catch (error) {
+    logger.error("generated_idea_save_failed", error, { workspaceId: workspace.id });
+    return { status: "error", message: schemaOutdated(error) ? OUTDATED_DATABASE : "We couldn't save this idea. Try again." };
+  }
 }
 
-export async function deleteIdeaAction(formData: FormData): Promise<void> {
+export async function deleteIdeaAction(_previous: FormActionState, formData: FormData): Promise<FormActionState> {
+  const failed: FormActionState = { status: "error", message: "Could not delete the idea. Try again." };
   const parsed = z.string().uuid().safeParse(formData.get("id"));
-  if (!parsed.success) return;
+  if (!parsed.success) return failed;
   const { workspace } = await resolveWorkspaceContext();
-  await new DrizzleContentRepository(getDb()).deleteIdea(workspace.id, parsed.data);
+  try {
+    await new DrizzleContentRepository(getDb()).deleteIdea(workspace.id, parsed.data);
+  } catch (error) {
+    logger.error("idea_delete_failed", error, { workspaceId: workspace.id });
+    return failed;
+  }
   revalidatePath("/ideas");
   revalidatePath("/drafts");
   revalidatePath("/dashboard");
+  return { status: "success", message: "Idea deleted." };
 }

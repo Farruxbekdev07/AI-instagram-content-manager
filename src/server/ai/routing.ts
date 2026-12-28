@@ -16,7 +16,9 @@ export class AiRoutingError extends Error {
 export function planRoute(task: TaskType, options: { selection?: ModelSelection; catalog?: readonly ModelDefinition[]; env?: Record<string, string | undefined> } = {}): RoutePlan {
   const { selection, catalog = MODEL_CATALOG, env = process.env } = options;
   const capability = TASK_CAPABILITIES[task];
-  const provider = env.AI_PROVIDER?.trim() || undefined;
+  // AI_PROVIDER, AI_MODEL and AI_FALLBACK_MODEL configure text generation only.
+  const text = capability === "structured-text";
+  const provider = (text && env.AI_PROVIDER?.trim()) || undefined;
   const usable = (model: ModelDefinition) => model.status === "available" && model.capabilities.includes(capability) && (!provider || model.provider === provider);
   const ranked = catalog.filter(usable).sort((a, b) => (b.qualityRank ?? 0) - (a.qualityRank ?? 0));
   const named = (modelId: string | undefined, providerId: string | undefined) => (modelId && providerId ? findOrDeclare(catalog, providerId, modelId) : undefined);
@@ -30,10 +32,10 @@ export function planRoute(task: TaskType, options: { selection?: ModelSelection;
   }
 
   const operatorProvider = provider ?? ranked[0]?.provider;
-  const configured = env.AI_MODEL?.trim();
+  const configured = text ? env.AI_MODEL?.trim() : undefined;
   const primary = named(configured, operatorProvider) ?? ranked[0];
   if (!primary || !usable(primary)) throw new AiRoutingError("No model is available for this task.");
-  const fallbackName = env.AI_FALLBACK_MODEL?.trim();
+  const fallbackName = text ? env.AI_FALLBACK_MODEL?.trim() : undefined;
   const fallback = fallbackName === "none" ? undefined : named(fallbackName, operatorProvider) ?? ranked[1];
   const models = fallback && modelKey(fallback) !== modelKey(primary) ? [primary, fallback] : [primary];
   return { mode: "auto", reason: configured ? "operator_configured" : "quality_rank", models };

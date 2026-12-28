@@ -81,5 +81,35 @@ Each run stores provider, model and prompt/schema versions in columns, and routi
 
 To add a provider: write an adapter, register it in `orchestrator.ts`, add catalog entries and prices. To add a model version: add a catalog entry (or set `AI_MODEL`). The data block lowers prompt-injection risk but does not remove it. The explicit model selection has no UI or client input yet.
 
+## Background jobs (`src/server/jobs`, `trigger/`)
+For generations that finish later (image, video, audio, avatar). Text generation stays synchronous and does not use this. **No provider implements `operations` yet**, so every enqueue is currently refused; there is no UI, action or API route either.
+
+| Part | Role |
+|---|---|
+| `jobs/service.ts` | `enqueueGeneration`, `getJob`, `cancelGeneration`. Callers must take `workspaceId` from the session |
+| `jobs/runner.ts` | One run of a job, abandonment and reconciliation; knows nothing about Trigger.dev |
+| `jobs/store.ts` | Final state and settlement |
+| `jobs/queue.ts`, `trigger/ai-generation.ts` | The only Trigger.dev code |
+
+The `generation_jobs` row is the record; the runner can be replayed against it.
+- **Duplicates:** one job per workspace and idempotency key; one ledger row per job; a lease so one run works on a job; a global Trigger.dev idempotency key per dispatch.
+- **Starting once:** `start_requested_at` is written before the provider is called. Unless the adapter declares `idempotentStart`, a start with an unknown outcome is never repeated: the job fails as `start_outcome_unknown`.
+- **Billing:** the maximum cost is reserved before dispatch. The final status and billing decision are stored in one update, then applied to the ledger, which ignores repeats. Never called: released. Measured: billed. Unknown: the reservation stays.
+- **Retries:** up to 5 attempts, exponential backoff from 2 to 60 seconds. A job expires 60 minutes after creation. At most 3 active jobs per workspace.
+- **Cancellation:** immediate if the provider was never called; otherwise the run notices at its next status check.
+- **Safety net:** a scheduled task every 5 minutes settles finished jobs, expires old ones and re-dispatches stranded ones (at most 5 times).
+
+### Trigger.dev setup (manual)
+1. Create a Trigger.dev project; note its project ref.
+2. Apply migrations to the target database (`npm run db:migrate`; `0005` needs `0002` to `0004`) **before** deploying tasks.
+3. In the Trigger.dev environment variables set what tasks read: `DATABASE_URL` (the same database as the web app, pooled), `AI_GLOBAL_DAILY_BUDGET_USD`, `AI_GLOBAL_MONTHLY_BUDGET_USD`, `AI_MODEL_PRICES` (same values as the web app), and later each provider's key.
+4. Deploy the tasks with the CLI version matching the SDK: `TRIGGER_PROJECT_REF=<ref> npx trigger.dev@4.9.10 deploy` (`--env staging` or `--env prod`).
+5. In the web app set `TRIGGER_SECRET_KEY` to that environment's secret key.
+
+Local: put `DATABASE_URL` and the development `TRIGGER_SECRET_KEY` in `.env.local`, then run `npm run dev` and `TRIGGER_PROJECT_REF=<ref> npx trigger.dev@4.9.10 dev` side by side. Pushing to git does not deploy tasks.
+
+### Adding a provider
+Implement `ProviderAdapter.operations` (input schema, `maxUnits`, `start`, `check`, optional `cancel`), register it in `providers/index.ts`, add the model to the catalog and its unit prices. Outputs that are files must be copied to private storage by the adapter.
+
 ## Failure handling
 Bounded retries and timeouts for AI calls. Future background jobs must be idempotent and record their last success.

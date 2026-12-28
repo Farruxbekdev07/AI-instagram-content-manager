@@ -29,7 +29,9 @@ Use UUID primary keys, UTC timestamps, and workspace ownership. The M1 source of
 
 `drizzle/0003_ai_usage_units.sql` adds **ai_usage_units**: non-token units of a provider call (quantity and the unit price fixed at reservation). It is written only for calls that bill such units. `drizzle/0004_ai_usage_exact_prices.sql` changes `unit_price_micros` from floating point to `numeric(24,6)` (micro-USD per unit; decimals because a unit can cost under a micro-dollar). `quantity` stays fractional.
 
-They have no foreign keys, so records survive an account purge. The migration only adds tables. Until it is applied the app runs without account deletion and write limits, and a configured AI budget blocks generation.
+`drizzle/0005_generation_jobs.sql` adds **generation_jobs** (one long-running generation: status, input, output, error category, provider operation, lease and billing decision). It belongs to a workspace and is deleted with it; the ledger rows remain. Nothing in the synchronous flows reads it.
+
+The ledger tables have no foreign keys, so records survive an account purge. The migration only adds tables. Until it is applied the app runs without account deletion and write limits, and a configured AI budget blocks generation.
 
 Wallet, payment, catalog, provider, and job tables do not exist yet.
 

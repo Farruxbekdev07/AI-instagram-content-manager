@@ -98,7 +98,7 @@ function costOf(units: UsageUnits, priceOf: (unit: UsageUnit) => bigint | undefi
 const storedPrice = (price: bigint | undefined) => (price === undefined ? null : formatPriceMicros(price));
 
 /** A stable ID for one provider call, so the primary key refuses a second reservation. */
-function reservationId(workspaceId: string, runId: string, operationKey: string): string {
+export function reservationId(workspaceId: string, runId: string, operationKey: string): string {
   const hex = createHash("sha256").update(JSON.stringify([workspaceId, runId, operationKey])).digest("hex");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }

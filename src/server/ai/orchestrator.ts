@@ -6,10 +6,9 @@ import { AiProviderError } from "./core/errors";
 import type { ProviderAdapter, StructuredResult, TaskType, UsageMeter } from "./core/types";
 import { generationDeadlineMs } from "./generation-limits";
 import { modelKey, type ModelDefinition } from "./model-registry";
-import { geminiAdapter } from "./providers/gemini";
+import { ADAPTERS } from "./providers";
 import { planRoute, type ModelSelection, type RoutePlan } from "./routing";
 
-const ADAPTERS: Record<string, ProviderAdapter> = { [geminiAdapter.id]: geminiAdapter };
 const DEFAULT_MAX_OUTPUT_TOKENS = 4096;
 /** Share of the deadline the primary model may use, leaving the rest for the fallback. */
 const PRIMARY_SHARE = 0.65;

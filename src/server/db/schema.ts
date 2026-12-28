@@ -310,6 +310,48 @@ export const aiUsageUnits = pgTable(
   ],
 );
 
+/**
+ * One long-running generation. This row, not the job runner, is the record of
+ * what happened and of how its cost must be settled.
+ */
+export const generationJobs = pgTable(
+  "generation_jobs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    status: text("status").$type<"queued" | "running" | "succeeded" | "failed" | "canceled">().notNull().default("queued"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    correlationId: text("correlation_id").notNull(),
+    input: jsonb("input").notNull(),
+    output: jsonb("output"),
+    errorCategory: text("error_category"),
+    attempts: integer("attempts").notNull().default(0),
+    dispatches: integer("dispatches").notNull().default(0),
+    triggerRunId: text("trigger_run_id"),
+    operationId: text("operation_id"),
+    leaseOwner: text("lease_owner"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    /** Set before the provider is called: from here on it may bill. */
+    startRequestedAt: timestamp("start_requested_at", { withTimezone: true }),
+    cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
+    /** Decided together with the final status, applied to the ledger afterwards. */
+    finalUsage: jsonb("final_usage"),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+    deadlineAt: timestamp("deadline_at", { withTimezone: true }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("generation_jobs_workspace_key_unique").on(table.workspaceId, table.idempotencyKey),
+    index("generation_jobs_status_updated_idx").on(table.status, table.updatedAt),
+    check("generation_jobs_status_valid", sql`${table.status} in ('queued', 'running', 'succeeded', 'failed', 'canceled')`),
+  ],
+);
+
 export const accountDeletions = pgTable(
   "account_deletions",
   {

@@ -1,0 +1,56 @@
+import "server-only";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { logger } from "../logger";
+import type { CallUsage } from "../ai/core/types";
+import { reservationId, settleUsage } from "../ai/spending";
+import { getDb } from "../db/client";
+import { generationJobs } from "../db/schema";
+
+export type Job = typeof generationJobs.$inferSelect;
+export const ACTIVE: Job["status"][] = ["queued", "running"];
+export const isActive = (job: Job) => ACTIVE.includes(job.status);
+
+/** The ledger row of a job; fixed by its IDs, so it can only be reserved once. */
+export const jobReservationId = (job: Pick<Job, "id" | "workspaceId">) => reservationId(job.workspaceId, job.id, "job");
+
+/** Every read and write of one job is scoped to its workspace. */
+export const owned = (workspaceId: string, jobId: string) => and(eq(generationJobs.workspaceId, workspaceId), eq(generationJobs.id, jobId));
+
+export async function findJob(workspaceId: string, jobId: string): Promise<Job | undefined> {
+  const [job] = await getDb().select().from(generationJobs).where(owned(workspaceId, jobId)).limit(1);
+  return job;
+}
+
+/**
+ * Applies a finished job's billing decision. The ledger ignores a second
+ * settlement, so this is safe to call any number of times.
+ */
+export async function settleJob(job: Job): Promise<void> {
+  if (isActive(job) || !job.finalUsage) return;
+  await settleUsage({ workspaceId: job.workspaceId, id: jobReservationId(job), usage: job.finalUsage as CallUsage });
+  await getDb().update(generationJobs).set({ settledAt: new Date() }).where(owned(job.workspaceId, job.id));
+}
+
+export type Outcome = {
+  status: "succeeded" | "failed" | "canceled";
+  errorCategory?: string;
+  output?: unknown;
+  /** Omit when nobody knows: released if the provider was never called, otherwise kept. */
+  usage?: CallUsage;
+};
+
+/**
+ * Moves an active job to its final state and settles it. Only the first caller
+ * wins. With `neverStarted` it applies only if the provider was not called.
+ */
+export async function finishJob(job: Pick<Job, "id" | "workspaceId">, outcome: Outcome, { neverStarted = false } = {}): Promise<boolean> {
+  const fallback = sql`case when ${generationJobs.startRequestedAt} is null then '{"kind":"none"}'::jsonb else '{"kind":"unknown"}'::jsonb end`;
+  const [finished] = await getDb().update(generationJobs)
+    .set({ status: outcome.status, errorCategory: outcome.errorCategory ?? null, output: outcome.output ?? null, finalUsage: outcome.usage ?? fallback, finishedAt: new Date(), leaseOwner: null, leaseUntil: null })
+    .where(and(owned(job.workspaceId, job.id), inArray(generationJobs.status, ACTIVE), neverStarted ? sql`${generationJobs.startRequestedAt} is null` : undefined))
+    .returning();
+  if (!finished) return false;
+  logger.info("ai_job_finished", { jobId: finished.id, correlationId: finished.correlationId, status: finished.status, ...(finished.errorCategory ? { errorCategory: finished.errorCategory } : {}) });
+  await settleJob(finished);
+  return true;
+}

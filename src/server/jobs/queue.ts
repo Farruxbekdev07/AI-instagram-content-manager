@@ -1,0 +1,23 @@
+import "server-only";
+
+/** Where jobs are sent to run. Only this file and `trigger/` know the runner. */
+export type JobQueue = {
+  isConfigured(): boolean;
+  dispatch(job: { id: string; workspaceId: string; dispatches: number }): Promise<string>;
+  cancel(runId: string): Promise<void>;
+};
+
+export const triggerQueue: JobQueue = {
+  isConfigured: () => Boolean(process.env.TRIGGER_SECRET_KEY?.trim()),
+  async dispatch({ id, workspaceId, dispatches }) {
+    const { idempotencyKeys, tasks } = await import("@trigger.dev/sdk");
+    // Global scope: repeating this dispatch from any process returns the same run.
+    const idempotencyKey = await idempotencyKeys.create(`ai-job:${id}:${dispatches}`, { scope: "global" });
+    const handle = await tasks.trigger("ai-generation-job", { jobId: id, workspaceId }, { idempotencyKey, concurrencyKey: workspaceId, tags: [`job_${id}`] });
+    return handle.id;
+  },
+  async cancel(runId) {
+    const { runs } = await import("@trigger.dev/sdk");
+    await runs.cancel(runId);
+  },
+};

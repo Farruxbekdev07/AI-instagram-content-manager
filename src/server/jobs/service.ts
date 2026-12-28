@@ -1,0 +1,136 @@
+import "server-only";
+import { isDeepStrictEqual } from "node:util";
+import { and, count, eq, inArray, sql } from "drizzle-orm";
+import type { ProviderAdapter, TaskType } from "../ai/core/types";
+import { modelKey, type ModelDefinition } from "../ai/model-registry";
+import { ADAPTERS } from "../ai/providers";
+import { planRoute, type ModelSelection } from "../ai/routing";
+import { AiBudgetError, createUsageMeter } from "../ai/spending";
+import { getDb } from "../db/client";
+import { aiUsage, generationJobs } from "../db/schema";
+import { logger } from "../logger";
+import { triggerQueue, type JobQueue } from "./queue";
+import { ACTIVE, findJob, finishJob, isActive, jobReservationId, owned, settleJob, type Job } from "./store";
+
+export type JobKind = Extract<TaskType, "image_generation" | "video_generation" | "audio_generation" | "avatar_generation">;
+export const MAX_ACTIVE_JOBS_PER_WORKSPACE = 3;
+export const JOB_DEADLINE_MS = 60 * 60 * 1000;
+
+export class JobError extends Error {
+  constructor(readonly reason: "unavailable" | "too_many_jobs" | "key_conflict") {
+    super(reason === "unavailable" ? "This kind of generation is not available." : reason === "too_many_jobs" ? "Too many generations are already running." : "This request key was already used for something else.");
+    this.name = "JobError";
+  }
+}
+
+export type JobDeps = { adapters?: Record<string, ProviderAdapter>; catalog?: readonly ModelDefinition[]; queue?: JobQueue };
+
+/** What callers may see: no operation IDs, leases or billing internals. */
+export const jobView = ({ id, kind, provider, model, status, output, errorCategory, correlationId, createdAt, finishedAt }: Job) =>
+  ({ id, kind, provider, model, status, output, errorCategory, correlationId, createdAt, finishedAt });
+export type JobView = ReturnType<typeof jobView>;
+
+/** Holds the job's worst-case cost. Repeating it changes nothing. */
+export async function ensureReserved(job: Job, adapters: Record<string, ProviderAdapter>): Promise<void> {
+  const operations = adapters[job.provider]?.operations;
+  if (!operations) throw new JobError("unavailable");
+  const [existing] = await getDb().select({ id: aiUsage.id }).from(aiUsage).where(and(eq(aiUsage.workspaceId, job.workspaceId), eq(aiUsage.id, jobReservationId(job)))).limit(1);
+  if (existing) return;
+  const bound = operations.maxUnits(job.model, job.input);
+  // Without a bound there is nothing to hold against the budget.
+  if (!Object.values(bound).some((value) => value > 0)) throw new AiBudgetError("misconfigured");
+  try {
+    await createUsageMeter({ workspaceId: job.workspaceId, runId: job.id }).meter.reserve({ provider: job.provider, model: job.model, bound, operationKey: "job" });
+  } catch (error) {
+    // Someone else reserved it between the check and here.
+    if (!(error instanceof Error && error.name === "AiDuplicateUsageError")) throw error;
+  }
+}
+
+/** Sends a job to the runner. A failure leaves it queued for reconciliation. */
+export async function dispatchJob(job: Job, queue: JobQueue = triggerQueue): Promise<void> {
+  try {
+    const triggerRunId = await queue.dispatch(job);
+    await getDb().update(generationJobs).set({ triggerRunId }).where(owned(job.workspaceId, job.id));
+    logger.info("ai_job_dispatched", { jobId: job.id, correlationId: job.correlationId, triggerRunId });
+  } catch (error) {
+    logger.error("ai_job_dispatch_failed", error, { jobId: job.id, correlationId: job.correlationId });
+  }
+}
+
+/**
+ * The only way to start a long generation. `workspaceId` must come from the
+ * signed-in session, never from the client. Repeating a key returns the same job.
+ */
+export async function enqueueGeneration(
+  request: { workspaceId: string; kind: JobKind; input: unknown; idempotencyKey: string; correlationId: string; selection?: Pick<ModelSelection, "modelKey"> },
+  deps: JobDeps = {},
+): Promise<JobView> {
+  const { adapters = ADAPTERS, catalog, queue = triggerQueue } = deps;
+  const { workspaceId, kind, idempotencyKey, correlationId } = request;
+  if (!idempotencyKey || idempotencyKey.length > 200) throw new JobError("key_conflict");
+  const byKey = and(eq(generationJobs.workspaceId, workspaceId), eq(generationJobs.idempotencyKey, idempotencyKey));
+
+  const repeat = (job: Job, input: unknown) => {
+    if (job.kind !== kind || !isDeepStrictEqual(job.input, input)) throw new JobError("key_conflict");
+    return jobView(job);
+  };
+
+  if (!queue.isConfigured()) throw new JobError("unavailable");
+  let model: ModelDefinition;
+  try {
+    // One model and no fallback: a paid job is never silently substituted.
+    model = planRoute(kind, { catalog, selection: request.selection }).models[0];
+  } catch {
+    throw new JobError("unavailable");
+  }
+  const operations = adapters[model.provider]?.operations;
+  if (!operations) throw new JobError("unavailable");
+  // Stored as JSON, so compare it the way it will read back.
+  const input: unknown = JSON.parse(JSON.stringify(operations.inputSchema.parse(request.input)));
+
+  const { job, created } = await getDb().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ai-jobs:${workspaceId}`}, 0))`);
+    const [existing] = await tx.select().from(generationJobs).where(byKey).limit(1);
+    if (existing) return { job: existing, created: false };
+    const [active] = await tx.select({ total: count() }).from(generationJobs).where(and(eq(generationJobs.workspaceId, workspaceId), inArray(generationJobs.status, ACTIVE)));
+    if (active.total >= MAX_ACTIVE_JOBS_PER_WORKSPACE) throw new JobError("too_many_jobs");
+    const [inserted] = await tx.insert(generationJobs)
+      .values({ workspaceId, kind, provider: model.provider, model: model.modelId, idempotencyKey, correlationId, input, deadlineAt: new Date(Date.now() + JOB_DEADLINE_MS) })
+      .returning();
+    return { job: inserted, created: true };
+  });
+  if (!created) return repeat(job, input);
+  logger.info("ai_job_created", { jobId: job.id, correlationId, kind, model: modelKey(model) });
+
+  try {
+    await ensureReserved(job, adapters);
+  } catch (error) {
+    await finishJob(job, { status: "failed", errorCategory: error instanceof AiBudgetError ? `budget_${error.reason}` : "reservation_failed" }, { neverStarted: true });
+    throw error;
+  }
+  const current = (await findJob(workspaceId, job.id))!;
+  // Canceled while reserving: release what was just held.
+  if (!isActive(current)) await settleJob(current);
+  else await dispatchJob(current, queue);
+  return jobView((await findJob(workspaceId, job.id))!);
+}
+
+export async function getJob(workspaceId: string, jobId: string): Promise<JobView | null> {
+  const job = await findJob(workspaceId, jobId);
+  return job ? jobView(job) : null;
+}
+
+/**
+ * Stops a job. One the provider never saw is canceled and released at once;
+ * otherwise the worker is asked to stop, and may find it already finished.
+ */
+export async function cancelGeneration(workspaceId: string, jobId: string, deps: Pick<JobDeps, "queue"> = {}): Promise<JobView | null> {
+  const { queue = triggerQueue } = deps;
+  const [requested] = await getDb().update(generationJobs).set({ cancelRequestedAt: new Date() })
+    .where(and(owned(workspaceId, jobId), inArray(generationJobs.status, ACTIVE))).returning();
+  if (requested && (await finishJob(requested, { status: "canceled" }, { neverStarted: true })) && requested.triggerRunId) {
+    await queue.cancel(requested.triggerRunId).catch((error) => logger.error("ai_job_run_cancel_failed", error, { jobId }));
+  }
+  return getJob(workspaceId, jobId);
+}

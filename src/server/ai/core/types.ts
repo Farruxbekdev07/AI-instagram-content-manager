@@ -11,6 +11,10 @@ export const TASK_CAPABILITIES = {
   content_carousel: "structured-text",
   content_reel_script: "structured-text",
   content_story: "structured-text",
+  image_generation: "image-generation",
+  video_generation: "video-generation",
+  audio_generation: "audio-generation",
+  avatar_generation: "avatar",
 } as const satisfies Record<string, Capability>;
 export type TaskType = keyof typeof TASK_CAPABILITIES;
 
@@ -57,9 +61,20 @@ export type OperationState<O> =
   | { status: "succeeded"; output: O; units: UsageUnits }
   | { status: "failed"; errorCategory: string; billed: boolean };
 export type AsyncOperations<I = unknown, O = unknown> = {
-  /** `idempotencyKey` must make a repeated start return the same operation. */
+  /** Validates untrusted input before anything is stored or paid for. */
+  inputSchema: z.ZodType<I>;
+  /** The most this request can bill; reserved before the provider is called. */
+  maxUnits(model: string, input: I): UsageUnits;
+  /**
+   * True only if the provider itself returns the same operation for a repeated
+   * `idempotencyKey`. Otherwise a start with an unknown outcome is never repeated.
+   */
+  idempotentStart: boolean;
+  /** Throw `AiProviderError`; a 4xx `httpStatus` means nothing was started. */
   start(request: { model: string; input: I; idempotencyKey: string; correlationId: string }): Promise<{ operationId: string }>;
   check(request: { model: string; operationId: string; correlationId: string }): Promise<OperationState<O>>;
+  /** `billed: false` only when the provider confirms there is no charge. */
+  cancel?(request: { model: string; operationId: string; correlationId: string }): Promise<{ billed: boolean }>;
 };
 
 export type ProviderAdapter = {

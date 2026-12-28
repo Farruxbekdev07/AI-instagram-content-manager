@@ -18,7 +18,10 @@ Priorities for AI Creator Infrastructure. Each phase depends on the ones named.
 - [ ] Legal review of the draft privacy policy and terms, retention periods and data residency
 
 ## P1 — Durable jobs (after P0)
-- [ ] Queue, retries, provider webhooks, reconciliation
+- [x] Job table, runner, Trigger.dev tasks, idempotency, cancellation, billing settlement
+- [ ] Create the Trigger.dev project, set its variables and deploy the tasks
+- [ ] First real asynchronous provider adapter, with output storage
+- [ ] Provider webhooks and invoice reconciliation
 
 ## P2 — Catalog and provider registry (after P0)
 - [x] Provider contract, model registry, routing, usage units, versioned prompts (Gemini only)

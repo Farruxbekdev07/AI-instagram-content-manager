@@ -20,6 +20,7 @@ Service catalog and mini-apps, a capability-based provider registry, durable bac
 
 ## Boundaries
 - UI never calls AI vendors or Meta directly.
+- Publishing is a separate module with its own authorization gate; see [PUBLISHING.md](PUBLISHING.md).
 - New AI providers are added as adapters, not as vendor calls in feature code.
 - Secrets and social tokens remain server-side; encrypt tokens at rest.
 - Domain services depend on interfaces, not vendor SDKs.

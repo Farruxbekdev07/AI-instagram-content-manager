@@ -27,7 +27,7 @@ The interface is currently English only.
 Instagram analytics through official Meta APIs and next-content recommendations, with honest empty states when data is unavailable.
 
 ## Out of scope
-Automated DMs or comments, scraping, guaranteed growth, training a proprietary video model, publishing without the user's approval.
+Automated DMs or comments, scraping, guaranteed growth, training a proprietary video model, publishing without the user's explicit authorization (per item, or an automation rule they switched on). Social publishing is a planned module: [PUBLISHING.md](PUBLISHING.md).
 
 ## Non-functional requirements
 - Secrets and provider calls stay server-side.

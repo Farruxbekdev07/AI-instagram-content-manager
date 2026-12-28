@@ -39,8 +39,18 @@ Priorities for AI Creator Infrastructure. Each phase depends on the ones named.
 
 ## P6 — Auto, Advanced, avatar (after P4)
 
+## Multi-agent runtime (not started)
+- [x] Publishing agent capabilities declared in the registry
+- [ ] Runtime that enforces the registry; no social integration in this milestone
+
+## Publishing and automation (after P1) — [design](PUBLISHING.md)
+- [ ] Meta app, access review and API feasibility check (start early)
+- [ ] Connect account and Publish Now (manual mode)
+- [ ] Scheduling with approval
+- [ ] Automation rules and monitoring
+
 ## Later
-Instagram analytics through official Meta APIs, recommendations, publishing, team collaboration.
+Instagram analytics through official Meta APIs, recommendations, team collaboration.
 
 ## Completed foundation
 - [x] Next.js/TypeScript app, Clerk authentication, workspace ownership, CI

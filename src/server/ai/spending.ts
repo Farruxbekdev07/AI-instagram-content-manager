@@ -8,7 +8,8 @@ import { aiUsage, aiUsageUnits } from "@/server/db/schema";
 import { logger } from "@/server/logger";
 import { USAGE_UNITS, type CallUsage, type UsageMeter, type UsageUnit, type UsageUnits } from "./core/types";
 import { formatPriceMicros, parsePriceMicros, toFixedInteger, toQuantity, totalMicros } from "./money";
-import { MODEL_CATALOG, PRICE_FIELDS, type PriceSheet } from "./model-registry";
+import { MODEL_CATALOG, PRICE_FIELDS, type ModelDefinition, type PriceSheet } from "./model-registry";
+import { planRoute } from "./routing";
 
 export type { CallUsage, UsageMeter };
 
@@ -30,7 +31,8 @@ export class AiDuplicateUsageError extends Error {
   }
 }
 
-const price = z.number().nonnegative().optional();
+// A zero price would make every call look free and never reach a limit.
+const price = z.number().finite().positive().optional();
 const pricesSchema = z.record(z.string(), z.object({ input: price, output: price, image: price, audioSecond: price, videoSecond: price, character: price }).strict());
 const budgetSchema = z.coerce.number().nonnegative().finite();
 const day = 24 * 60 * 60 * 1000;
@@ -41,28 +43,79 @@ const windows = [
   { env: "AI_WORKSPACE_MONTHLY_BUDGET_USD", scope: "workspace", ms: 30 * day },
 ] as const;
 
+/**
+ * Everywhere but local development and tests, all four limits must be set. An
+ * environment that does not say what it is counts as production.
+ */
+const budgetsRequired = () => !["development", "test"].includes(process.env.NODE_ENV ?? "");
+
 /** Server environment only; there is intentionally no runtime endpoint to change it. */
-function spendingConfig() {
-  const limits = windows.flatMap(({ env, scope, ms }) => {
+function readBudgets() {
+  const required = budgetsRequired();
+  const limits: Array<{ scope: "global" | "workspace"; ms: number; micros: number }> = [];
+  const problems: string[] = [];
+  for (const { env, scope, ms } of windows) {
     const raw = process.env[env]?.trim();
-    if (!raw) return [];
+    if (!raw) {
+      if (required) problems.push(env);
+      continue;
+    }
     const usd = budgetSchema.safeParse(raw);
     // An unreadable limit must not silently mean "no limit".
-    if (!usd.success) throw misconfigured(env);
-    // Rounded down: a limit is never read as larger than written.
-    return [{ scope, ms, micros: Number(toFixedInteger(usd.data, 6, "down")) }];
-  });
-  const raw = process.env.AI_MODEL_PRICES?.trim();
-  let prices: z.infer<typeof pricesSchema> = {};
-  if (raw) {
-    try {
-      prices = pricesSchema.parse(JSON.parse(raw));
-    } catch {
-      if (limits.length) throw misconfigured("AI_MODEL_PRICES");
-      logger.warn("ai_prices_invalid");
-    }
+    if (!usd.success) problems.push(env);
+    // Rounded down: a limit is never read as larger than written. 0 stops generation.
+    else limits.push({ scope, ms, micros: Number(toFixedInteger(usd.data, 6, "down")) });
   }
-  return { limits, prices };
+  return { limits, problems, enforced: required || limits.length > 0 || problems.length > 0 };
+}
+
+/** Prices come from AI_MODEL_PRICES; one bad entry rejects the whole value. */
+function readPrices(): { prices: z.infer<typeof pricesSchema>; invalid: boolean } {
+  const raw = process.env.AI_MODEL_PRICES?.trim();
+  if (!raw) return { prices: {}, invalid: false };
+  try {
+    return { prices: pricesSchema.parse(JSON.parse(raw)), invalid: false };
+  } catch {
+    logger.warn("ai_prices_invalid");
+    return { prices: {}, invalid: true };
+  }
+}
+
+/** The primary and, unless disabled, the fallback text model. */
+function enabledTextModels(): ModelDefinition[] {
+  try {
+    return planRoute("structured_text").models;
+  } catch {
+    return [];
+  }
+}
+
+const priceSetting = (model: string) => `AI_MODEL_PRICES:${model.slice(0, 60)}`;
+
+/**
+ * Every enabled text model needs both token prices, so a missing fallback price
+ * is found now and not in the middle of an outage.
+ */
+function checkConfig() {
+  const budgets = readBudgets();
+  const { prices, invalid } = readPrices();
+  const models = enabledTextModels();
+  const unpriced = !budgets.enforced ? [] : models
+    .filter(({ provider, modelId }) => {
+      const sheet = priceSheet(prices, provider, modelId);
+      return sheet?.input === undefined || sheet.output === undefined;
+    })
+    .map(({ modelId }) => priceSetting(modelId));
+  const general = [...budgets.problems, ...(invalid && budgets.enforced ? ["AI_MODEL_PRICES"] : [])];
+  return { ...budgets, prices, models, unpriced, general };
+}
+
+/** Run at server start, so a bad deployment is visible before the first request. */
+export function reportAiConfig(): string[] {
+  const { general, unpriced, models } = checkConfig();
+  const problems = [...general, ...unpriced, ...(models.length ? [] : ["AI_MODEL"])];
+  if (problems.length) logger.error("ai_config_invalid", undefined, { settings: problems.join(",") });
+  return problems;
 }
 
 function misconfigured(setting: string) {
@@ -128,7 +181,7 @@ export async function settleUsage({ workspaceId, id, usage }: { workspaceId: str
   const units = usage.kind === "actual" ? usage.units : {};
   const reservedUnits = usage.kind === "unknown" ? [] : await storedUnits(id);
   // Releasing and keeping a reservation must work even if the price settings have since broken.
-  const sheet = usage.kind === "actual" ? priceSheet(spendingConfig().prices, row.provider, row.model) : undefined;
+  const sheet = usage.kind === "actual" ? priceSheet(readPrices().prices, row.provider, row.model) : undefined;
   // Unit prices fixed at reservation time win over today's configuration.
   const priceOf = (unit: UsageUnit) => {
     const reserved = reservedUnits.find((item) => item.unit === unit)?.unitPriceMicros;
@@ -172,10 +225,12 @@ export function createUsageMeter({ workspaceId, runId }: { workspaceId: string; 
 
   const meter: UsageMeter = {
     async reserve({ provider, model, bound, operationKey }) {
-      const { limits, prices } = spendingConfig();
+      const { limits, prices, enforced, general, unpriced, models } = checkConfig();
+      if (general.length) throw misconfigured(general[0]);
+      if (unpriced.length && models.some((entry) => entry.provider === provider)) throw misconfigured(unpriced[0]);
       const sheet = priceSheet(prices, provider, model);
       const reserved = costOf(bound, (unit) => unitPrice(sheet, unit));
-      if (limits.length && (reserved === null || !used(bound).length)) throw misconfigured(`AI_MODEL_PRICES:${model.slice(0, 60)}`);
+      if (enforced && (reserved === null || !used(bound).length)) throw misconfigured(priceSetting(model));
       const id = operationKey ? reservationId(workspaceId, runId, operationKey) : randomUUID();
       const row = { id, workspaceId, runId, provider, model, costMicros: reserved };
       const extra = used(bound).filter((unit) => !TOKEN_UNITS.includes(unit))

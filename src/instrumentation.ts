@@ -3,6 +3,14 @@ import { logger } from "@/server/logger";
 
 const safe = (value: unknown) => (typeof value === "string" && /^[A-Za-z0-9_\-./[\]()]{1,120}$/.test(value) ? value : undefined);
 
+/** Reports unusable AI spending settings once at server start; generation itself refuses to run with them. */
+export async function register() {
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { reportAiConfig } = await import("@/server/ai/spending");
+    reportAiConfig();
+  }
+}
+
 /**
  * The hook for unhandled server errors, and the place to forward them to a
  * monitoring service. Records identifiers only: no messages, URLs or headers.

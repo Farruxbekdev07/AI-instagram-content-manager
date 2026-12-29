@@ -4,7 +4,7 @@ Set these as Railway variables on the web service. Variables marked **T** must a
 
 ## Before opening a public beta
 1. Apply all migrations (`npm run db:migrate`). Without `0002` there is no usage ledger, and generation is refused while any budget is set.
-2. Set the four budgets and `AI_MODEL_PRICES` from the provider's current price list.
+2. Set all four budgets and `AI_MODEL_PRICES` (see Money). Without them generation is refused.
 3. Set a spending cap or budget alert with the provider too. The app's figures are estimates, not the invoice.
 
 ## Money
@@ -14,9 +14,25 @@ Set these as Railway variables on the web service. Variables marked **T** must a
 | `AI_GLOBAL_MONTHLY_BUDGET_USD` **T** | none | All workspaces, rolling 30 days |
 | `AI_WORKSPACE_DAILY_BUDGET_USD` **T** | none | One workspace, rolling 24 hours |
 | `AI_WORKSPACE_MONTHLY_BUDGET_USD` **T** | none | One workspace, rolling 30 days |
-| `AI_MODEL_PRICES` **T** | none | JSON: `input`/`output` USD per million tokens; `videoSecond`, `image`, `audioSecond`, `character` USD per unit |
+| `AI_MODEL_PRICES` **T** | none | JSON: `input`/`output` USD per million tokens; `videoSecond`, `image`, `audioSecond`, `character` USD per unit. Every price must be above zero |
 
-**Unset means no limit**; `0` stops generation. An unreadable budget, or a model without a price while any budget is set, blocks generation.
+**All four budgets are required** wherever `NODE_ENV` is not `development` or `test`. A missing, empty, negative or unreadable budget blocks generation; `0` stops it on purpose. There are no default amounts.
+
+The primary and the fallback model (unless `AI_FALLBACK_MODEL=none`) both need an `input` and an `output` price, and one invalid entry rejects the whole value. The web server logs `ai_config_invalid` with the setting names at start, and each refused call logs `ai_budget_misconfigured`.
+
+### Gemini prices
+Paid tier, USD per million tokens, the same for `gemini-3.8-flash` and `gemini-3.6-flash`; output includes thinking tokens.
+
+| Period | Input | Output |
+|---|---|---|
+| Through 2026-12-31 | 0.75 | 3.75 |
+| From 2027-01-01 | 1.50 | 7.50 |
+
+Source: [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing), read from a copy dated 2026-10-28. The application contains no built-in prices: check the page before each deployment. Setting the 2027 rates early only counts spending higher than billed.
+
+```
+AI_MODEL_PRICES={"gemini-3.8-flash":{"input":1.5,"output":7.5},"gemini-3.6-flash":{"input":1.5,"output":7.5}}
+```
 
 Each provider call first reserves its worst-case cost under a database lock, so concurrent requests cannot pass a budget together. The reservation is then replaced by the reported cost, released if the provider rejected the request, or kept if the outcome is unknown (timeout). If a provider ever reports more than was reserved, `ai_usage_exceeded_reservation` is logged.
 
@@ -39,7 +55,8 @@ A workspace has one owner today, so per-workspace limits are per-user limits.
 ## Provider failures
 | Situation | Behaviour |
 |---|---|
-| 429, 500, 502, 503, 504, timeout | Up to 3 retries with backoff, then the fallback model |
+| 408, 429, 500, 502, 503, 504, network error | Up to 3 retries per model with backoff, only while its time allows, then the fallback model |
+| No answer (hung request) | No retry: one attempt uses up the model's time, then one attempt on the fallback. The primary has 65% of `AI_GENERATION_DEADLINE_MS` |
 | `Retry-After` over 8 s | No early retry; fallback model |
 | 402 (credits used up), 401, 403 | No retry, no fallback; breaker opens at once |
 | Breaker open | Model skipped; if all are open, immediate error and nothing is reserved |

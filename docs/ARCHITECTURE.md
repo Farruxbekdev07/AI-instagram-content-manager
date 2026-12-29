@@ -65,7 +65,7 @@ M1 does not call AI or Meta, upload files, or run background jobs. `generation_r
 - `src/server/logger.ts`: JSON lines with event, IDs, error class and code. Messages and stacks are omitted on purpose. No external log or alert service is connected.
 
 ### Global AI spending limit
-Server environment only: `AI_GLOBAL_DAILY_BUDGET_USD`, `AI_GLOBAL_MONTHLY_BUDGET_USD` (rolling 24 hours and 30 days; unset means no limit, `0` stops all generation) and `AI_MODEL_PRICES` (JSON per model: `input`/`output` in USD per million tokens; `image`, `audioSecond`, `videoSecond`, `character` in USD per unit). Changing them takes a restart or redeploy. Before each provider call the worst-case cost is reserved in `ai_usage` under a database lock, then replaced by the reported token cost. A timeout or unreadable answer keeps the reservation, because the provider may still bill it. Invalid or missing price settings block generation. This is an estimate, not the provider's invoice: also set a budget alert with the provider.
+Server environment only: `AI_GLOBAL_DAILY_BUDGET_USD`, `AI_GLOBAL_MONTHLY_BUDGET_USD`, `AI_WORKSPACE_DAILY_BUDGET_USD`, `AI_WORKSPACE_MONTHLY_BUDGET_USD` (rolling 24 hours and 30 days; all four are required outside development and tests, `0` stops generation) and `AI_MODEL_PRICES` (JSON per model: `input`/`output` in USD per million tokens; `image`, `audioSecond`, `videoSecond`, `character` in USD per unit). Changing them takes a restart or redeploy. Before each provider call the worst-case cost is reserved in `ai_usage` under a database lock, then replaced by the reported token cost. A timeout or unreadable answer keeps the reservation, because the provider may still bill it. Invalid or missing price settings block generation. This is an estimate, not the provider's invoice: also set a budget alert with the provider.
 
 Workspace budgets, concurrency limits, the circuit breaker and backpressure: [OPERATIONS_LIMITS.md](OPERATIONS_LIMITS.md).
 
@@ -109,7 +109,7 @@ The `generation_jobs` row is the record; the runner can be replayed against it.
 ### Trigger.dev setup (manual)
 1. Create a Trigger.dev project; note its project ref.
 2. Apply migrations to the target database (`npm run db:migrate`; `0005` needs `0002` to `0004`) **before** deploying tasks.
-3. In the Trigger.dev environment variables set what tasks read: `DATABASE_URL` (the same database as the web app, pooled), `AI_GLOBAL_DAILY_BUDGET_USD`, `AI_GLOBAL_MONTHLY_BUDGET_USD`, `AI_MODEL_PRICES` (same values as the web app), and later each provider's key.
+3. In the Trigger.dev environment variables set what tasks read: `DATABASE_URL` (the same database as the web app, pooled), all four budgets (`AI_GLOBAL_DAILY_BUDGET_USD`, `AI_GLOBAL_MONTHLY_BUDGET_USD`, `AI_WORKSPACE_DAILY_BUDGET_USD`, `AI_WORKSPACE_MONTHLY_BUDGET_USD`), `AI_MODEL_PRICES` (same values as the web app), and later each provider's key.
 4. Deploy the tasks with the CLI version matching the SDK: `TRIGGER_PROJECT_REF=<ref> npx trigger.dev@4.9.10 deploy` (`--env staging` or `--env prod`).
 5. In the web app set `TRIGGER_SECRET_KEY` to that environment's secret key.
 

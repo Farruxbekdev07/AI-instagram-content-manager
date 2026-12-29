@@ -6,7 +6,7 @@ import { generationRuns } from "@/server/db/schema";
 import { failStaleRuns } from "@/server/generation-repository";
 import { ATTEMPT_WINDOW_MS, IN_FLIGHT_WINDOW_MS, MAX_ATTEMPTS_PER_DAY, MAX_ATTEMPTS_PER_WINDOW } from "./generation-limits";
 import { operationalLimit } from "./operational-limits";
-import { createUsageMeter } from "./spending";
+import { AiBudgetError, createUsageMeter } from "./spending";
 import { AiProviderError } from "./core/errors";
 import { evaluateOutput, type Evaluator, type QualityRecord } from "./evaluation";
 import { generateJson, type RoutingRecord } from "./orchestrator";
@@ -142,7 +142,7 @@ async function runGeneration<T, O>(input: {
     await finishRun(run, { status: "succeeded", usage: usage.summary(), latencyMs: result.latencyMs, provider: result.provider, model: result.model, modelVersion: result.modelVersion, routing, quality, output });
     return { output, runId };
   } catch (error) {
-    const errorCategory = error instanceof AiProviderError ? `${error.stage}${error.httpStatus ? `_${error.httpStatus}` : ""}` : error instanceof Error ? error.name : "unknown";
+    const errorCategory = error instanceof AiBudgetError ? `budget_${error.reason}` : error instanceof AiProviderError ? `${error.stage}${error.httpStatus ? `_${error.httpStatus}` : ""}` : error instanceof Error ? error.name : "unknown";
     const attempted = plan.models.find((model) => modelKey(model) === routing?.selected);
     await finishRun(run, { status: "failed", usage: usage.summary(), latencyMs: Date.now() - startedAt, provider: attempted?.provider, model: attempted?.modelId, routing, errorCategory }).catch(() => console.error("[ai-generation]", JSON.stringify({ event: "run_status_update_failed", correlationId: input.correlationId })));
     throw error;

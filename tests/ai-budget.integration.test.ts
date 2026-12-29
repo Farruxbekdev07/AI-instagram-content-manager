@@ -61,7 +61,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("global AI budget", () => {
     const workspaceId = await createWorkspace();
     await expect(generate(workspaceId)).rejects.toBeInstanceOf(AiBudgetError);
     expect(fetch).not.toHaveBeenCalled();
-    expect(await run(workspaceId)).toMatchObject({ status: "failed", errorCategory: "AiBudgetError" });
+    expect(await run(workspaceId)).toMatchObject({ status: "failed", errorCategory: "budget_exhausted" });
   });
 
   it.each([["AI_GLOBAL_DAILY_BUDGET_USD", "ten"], ["AI_GLOBAL_MONTHLY_BUDGET_USD", "-1"]])("fails closed on an invalid %s", async (name, value) => {

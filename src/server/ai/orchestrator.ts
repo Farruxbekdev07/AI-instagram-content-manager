@@ -1,6 +1,7 @@
 import "server-only";
 import type { z } from "zod";
 import { logger } from "@/server/logger";
+import { allowCall, recordFailure, recordSuccess } from "./circuit-breaker";
 import { logSafeDiagnostic } from "./core/diagnostics";
 import { AiProviderError } from "./core/errors";
 import type { ProviderAdapter, StructuredResult, TaskType, UsageMeter } from "./core/types";
@@ -51,6 +52,7 @@ export async function generateJson<T>(input: {
 
   const startedAt = Date.now();
   const budgetMs = generationDeadlineMs();
+  let previousError: unknown;
   for (let index = 0; ; index += 1) {
     const model = models[index];
     const last = index === models.length - 1;
@@ -58,6 +60,12 @@ export async function generateJson<T>(input: {
     if (!adapter?.generateStructured) throw unsupported();
     record.selected = modelKey(model);
     input.onRouting?.(record);
+    if (!allowCall(modelKey(model))) {
+      logger.warn("ai_circuit_open", { correlationId: input.correlationId, selected: modelKey(model) });
+      if (last) throw previousError ?? new AiProviderError({ message: "AI is temporarily unavailable after repeated provider errors. Try again in a minute. Nothing was charged.", correlationId: input.correlationId, stage: "circuit_open", retryable: true, modelId: model.modelId });
+      record.fallback = { from: modelKey(model), to: modelKey(models[index + 1]), errorStage: "circuit_open", downgrade: isDowngrade(model, models[index + 1]) };
+      continue;
+    }
     try {
       const result = await adapter.generateStructured({
         system: input.system, prompt: input.prompt, schema: input.schema, correlationId: input.correlationId, meter: input.meter,
@@ -65,9 +73,12 @@ export async function generateJson<T>(input: {
         model: model.modelId, providerRole: index === 0 ? "primary" : "fallback",
         deadlineAt: startedAt + (last ? budgetMs : Math.floor(budgetMs * PRIMARY_SHARE)),
       });
+      recordSuccess(modelKey(model));
       if (index > 0) logSafeDiagnostic({ event: "provider_fallback_succeeded", correlationId: input.correlationId, modelId: result.model, providerRole: "fallback", primaryModel: models[0].modelId, durationMs: result.latencyMs });
       return { ...result, provider: model.provider, routing: record };
     } catch (error) {
+      previousError = error;
+      if (recordFailure(modelKey(model), error)) logger.warn("ai_circuit_opened", { correlationId: input.correlationId, selected: modelKey(model) });
       if (last || !(error instanceof AiProviderError) || !(error.retryable || error.fallbackEligible)) throw error;
       const next = models[index + 1];
       record.fallback = { from: modelKey(model), to: modelKey(next), errorStage: error.stage, ...(error.httpStatus ? { httpStatus: error.httpStatus } : {}), downgrade: isDowngrade(model, next) };

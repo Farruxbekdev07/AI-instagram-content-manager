@@ -12,6 +12,8 @@ function failureReason(category: string | null): string {
   if (category.startsWith("provider_http_429")) return "AI provider limit reached";
   if (category.startsWith("provider_http") || category.startsWith("transport")) return "AI provider was unavailable";
   if (category.startsWith("json_parse") || category.startsWith("output_schema") || category.startsWith("response_")) return "AI returned an unusable answer";
+  if (category === "circuit_open") return "AI provider was unavailable";
+  if (category.startsWith("provider_http_402")) return "AI provider credits are used up";
   if (category === "AiBudgetError") return "AI spending limit reached";
   return "Failed";
 }

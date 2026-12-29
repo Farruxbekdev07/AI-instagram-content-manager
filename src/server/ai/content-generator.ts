@@ -4,7 +4,8 @@ import { and, count, eq, gte, ne, sql } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
 import { generationRuns } from "@/server/db/schema";
 import { failStaleRuns } from "@/server/generation-repository";
-import { ATTEMPT_WINDOW_MS, DAILY_GENERATION_LIMIT, MAX_ATTEMPTS_PER_DAY, MAX_ATTEMPTS_PER_WINDOW } from "./generation-limits";
+import { ATTEMPT_WINDOW_MS, IN_FLIGHT_WINDOW_MS, MAX_ATTEMPTS_PER_DAY, MAX_ATTEMPTS_PER_WINDOW } from "./generation-limits";
+import { operationalLimit } from "./operational-limits";
 import { createUsageMeter } from "./spending";
 import { AiProviderError } from "./core/errors";
 import { evaluateOutput, type Evaluator, type QualityRecord } from "./evaluation";
@@ -37,6 +38,11 @@ export class AiRateLimitError extends Error {
   constructor() { super("Too many generation attempts."); }
 }
 
+/** Too many generations in progress right now; nothing was started. */
+export class AiBusyError extends Error {
+  constructor(readonly scope: "workspace" | "global") { super("Too many generations are in progress."); this.name = "AiBusyError"; }
+}
+
 export class AiDuplicateRequestError extends Error {
   constructor() { super("This generation request was already submitted."); }
 }
@@ -59,8 +65,16 @@ async function startRun(workspaceId: string, taskType: TaskType, prompt: { versi
     const attemptsSince = async (ms: number) => (await tx.select({ total: count() }).from(generationRuns).where(since(ms)))[0].total;
     // Only generations that delivered, or still may, use up the allowance.
     const [usage] = await tx.select({ total: count() }).from(generationRuns).where(and(since(24 * 60 * 60 * 1000), ne(generationRuns.status, "failed")));
-    if (usage.total >= DAILY_GENERATION_LIMIT) throw new AiQuotaError();
+    if (usage.total >= operationalLimit("AI_DAILY_GENERATION_LIMIT")) throw new AiQuotaError();
     if (await attemptsSince(ATTEMPT_WINDOW_MS) >= MAX_ATTEMPTS_PER_WINDOW || await attemptsSince(24 * 60 * 60 * 1000) >= MAX_ATTEMPTS_PER_DAY) throw new AiRateLimitError();
+    // Only recent runs can still be calling the provider; older ones were interrupted.
+    const inFlight = and(eq(generationRuns.status, "running"), gte(generationRuns.createdAt, new Date(Date.now() - IN_FLIGHT_WINDOW_MS)));
+    const [own] = await tx.select({ total: count() }).from(generationRuns).where(and(eq(generationRuns.workspaceId, workspaceId), inFlight));
+    if (own.total >= operationalLimit("AI_MAX_CONCURRENT_PER_WORKSPACE")) throw new AiBusyError("workspace");
+    // Always taken after the workspace lock, so the two cannot deadlock.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('ai:concurrency', 0))`);
+    const [all] = await tx.select({ total: count() }).from(generationRuns).where(inFlight);
+    if (all.total >= operationalLimit("AI_MAX_CONCURRENT_GENERATIONS")) throw new AiBusyError("global");
     const [run] = await tx.insert(generationRuns).values({ workspaceId, taskType, provider: plan.models[0].provider, model: plan.models[0].modelId, promptVersion: prompt.version, outputSchemaVersion: prompt.outputSchemaVersion, status: "running", metadata: { correlationId, requestKey } }).returning({ id: generationRuns.id });
     return run.id;
   });

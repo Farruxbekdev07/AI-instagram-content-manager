@@ -45,6 +45,7 @@ function safeCode(value: unknown): string | undefined {
 function publicHttpMessage(status: number): string {
   if (status === 400) return "Gemini rejected the request format or model configuration.";
   if (status === 401) return "Gemini authentication failed. Check the configured API key.";
+  if (status === 402) return "The AI provider credits are used up. The administrator needs to add credits.";
   if (status === 403) return "Gemini access is not enabled for the configured key or project.";
   if (status === 404) return "The configured Gemini model or endpoint was not found.";
   if (status === 429) return "Gemini quota or rate limits were reached.";

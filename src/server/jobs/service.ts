@@ -1,9 +1,10 @@
 import "server-only";
 import { isDeepStrictEqual } from "node:util";
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { ProviderAdapter, TaskType } from "../ai/core/types";
 import { modelKey, type ModelDefinition } from "../ai/model-registry";
 import { ADAPTERS } from "../ai/providers";
+import { operationalLimit } from "../ai/operational-limits";
 import { planRoute, type ModelSelection } from "../ai/routing";
 import { AiBudgetError, createUsageMeter } from "../ai/spending";
 import { getDb } from "../db/client";
@@ -13,12 +14,22 @@ import { triggerQueue, type JobQueue } from "./queue";
 import { ACTIVE, findJob, finishJob, isActive, jobReservationId, owned, settleJob, type Job } from "./store";
 
 export type JobKind = Extract<TaskType, "image_generation" | "video_generation" | "audio_generation" | "avatar_generation">;
-export const MAX_ACTIVE_JOBS_PER_WORKSPACE = 3;
+/** How far back provider failures count against new jobs. */
+export const PROVIDER_HEALTH_WINDOW_MS = 5 * 60_000;
+const OUTAGE_CATEGORY = /provider_(transport|http_(401|402|403|429|5\d\d))/;
 export const JOB_DEADLINE_MS = 60 * 60 * 1000;
 
+const JOB_ERRORS = {
+  unavailable: "This kind of generation is not available.",
+  too_many_jobs: "Too many generations are already running.",
+  busy: "The service is busy. Try again in a few minutes.",
+  provider_unavailable: "The provider keeps failing. Try again in a few minutes. Nothing was charged.",
+  key_conflict: "This request key was already used for something else.",
+} as const;
+
 export class JobError extends Error {
-  constructor(readonly reason: "unavailable" | "too_many_jobs" | "key_conflict") {
-    super(reason === "unavailable" ? "This kind of generation is not available." : reason === "too_many_jobs" ? "Too many generations are already running." : "This request key was already used for something else.");
+  constructor(readonly reason: keyof typeof JOB_ERRORS) {
+    super(JOB_ERRORS[reason]);
     this.name = "JobError";
   }
 }
@@ -94,7 +105,20 @@ export async function enqueueGeneration(
     const [existing] = await tx.select().from(generationJobs).where(byKey).limit(1);
     if (existing) return { job: existing, created: false };
     const [active] = await tx.select({ total: count() }).from(generationJobs).where(and(eq(generationJobs.workspaceId, workspaceId), inArray(generationJobs.status, ACTIVE)));
-    if (active.total >= MAX_ACTIVE_JOBS_PER_WORKSPACE) throw new JobError("too_many_jobs");
+    if (active.total >= operationalLimit("AI_MAX_ACTIVE_JOBS_PER_WORKSPACE")) throw new JobError("too_many_jobs");
+    // Backpressure per provider across all workspaces. Expired jobs do not hold a place.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('ai-jobs:global', 0))`);
+    const [queued] = await tx.select({ total: count() }).from(generationJobs)
+      .where(and(eq(generationJobs.provider, model.provider), inArray(generationJobs.status, ACTIVE), gt(generationJobs.deadlineAt, new Date())));
+    if (queued.total >= operationalLimit("AI_MAX_ACTIVE_JOBS")) throw new JobError("busy");
+    // Breaker for jobs, read from the database because workers are separate processes.
+    const threshold = operationalLimit("AI_CIRCUIT_FAILURES");
+    if (threshold) {
+      const recent = await tx.select({ status: generationJobs.status, errorCategory: generationJobs.errorCategory }).from(generationJobs)
+        .where(and(eq(generationJobs.provider, model.provider), inArray(generationJobs.status, ["succeeded", "failed"]), gt(generationJobs.finishedAt, new Date(Date.now() - PROVIDER_HEALTH_WINDOW_MS))))
+        .orderBy(desc(generationJobs.finishedAt)).limit(threshold);
+      if (recent.length === threshold && recent.every((job) => job.status === "failed" && OUTAGE_CATEGORY.test(job.errorCategory ?? ""))) throw new JobError("provider_unavailable");
+    }
     const [inserted] = await tx.insert(generationJobs)
       .values({ workspaceId, kind, provider: model.provider, model: model.modelId, idempotencyKey, correlationId, input, deadlineAt: new Date(Date.now() + JOB_DEADLINE_MS) })
       .returning();

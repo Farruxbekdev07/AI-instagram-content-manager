@@ -18,6 +18,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["tests/**/*.test.{ts,tsx}", "src/**/*.test.ts"],
+    setupFiles: ["./tests/setup.ts"],
     globalSetup: ["tests/global-setup.ts"],
     // Integration files share one database and some assert installation-wide totals
     // (the spending limit), so files run one at a time.

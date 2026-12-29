@@ -7,8 +7,8 @@ export const DEFAULT_GENERATION_DEADLINE_MS = 45_000;
 export const STALE_RUN_AFTER_MS = 5 * 60_000;
 export const ABANDONED_RUN_CATEGORY = "abandoned";
 
-/** Successful (and in-flight) generations per workspace per rolling day. Failures are free. */
-export const DAILY_GENERATION_LIMIT = 20;
+/** A run younger than this may still be calling the provider: the longest deadline, plus margin. */
+export const IN_FLIGHT_WINDOW_MS = MAX_GENERATION_DEADLINE_MS + 40_000;
 /** Abuse limits on attempts, failed ones included. */
 export const ATTEMPT_WINDOW_MS = 5 * 60_000;
 export const MAX_ATTEMPTS_PER_WINDOW = 10;

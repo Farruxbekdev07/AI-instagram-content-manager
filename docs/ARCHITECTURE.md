@@ -67,6 +67,8 @@ M1 does not call AI or Meta, upload files, or run background jobs. `generation_r
 ### Global AI spending limit
 Server environment only: `AI_GLOBAL_DAILY_BUDGET_USD`, `AI_GLOBAL_MONTHLY_BUDGET_USD` (rolling 24 hours and 30 days; unset means no limit, `0` stops all generation) and `AI_MODEL_PRICES` (JSON per model: `input`/`output` in USD per million tokens; `image`, `audioSecond`, `videoSecond`, `character` in USD per unit). Changing them takes a restart or redeploy. Before each provider call the worst-case cost is reserved in `ai_usage` under a database lock, then replaced by the reported token cost. A timeout or unreadable answer keeps the reservation, because the provider may still bill it. Invalid or missing price settings block generation. This is an estimate, not the provider's invoice: also set a budget alert with the provider.
 
+Workspace budgets, concurrency limits, the circuit breaker and backpressure: [OPERATIONS_LIMITS.md](OPERATIONS_LIMITS.md).
+
 ### Account deletion and retention
 A request locks the workspace at once (pages redirect, APIs return 401) and can be cancelled for 30 days. The purge removes stored videos, then the Clerk identity, then the user and solely owned workspaces with all their content; an incomplete step is retried on the next run. Kept: `account_deletions` (internal user ID, dates, status) and `ai_usage` (internal workspace and run IDs, model, tokens, cost). Neither has a retention end date yet. Database backups, server logs and provider-side data follow those services' own retention. No legal compliance has been verified.
 
@@ -100,7 +102,7 @@ The `generation_jobs` row is the record; the runner can be replayed against it.
 - **Duplicates:** one job per workspace and idempotency key; one ledger row per job; a lease so one run works on a job; a global Trigger.dev idempotency key per dispatch.
 - **Starting once:** `start_requested_at` is written before the provider is called. Unless the adapter declares `idempotentStart`, a start with an unknown outcome is never repeated: the job fails as `start_outcome_unknown`.
 - **Billing:** the maximum cost is reserved before dispatch. The final status and billing decision are stored in one update, then applied to the ledger, which ignores repeats. Never called: released. Measured: billed. Unknown: the reservation stays.
-- **Retries:** up to 5 attempts, exponential backoff from 2 to 60 seconds. A job expires 60 minutes after creation. At most 3 active jobs per workspace.
+- **Retries:** up to 5 attempts, exponential backoff from 2 to 60 seconds. A job expires 60 minutes after creation. Active jobs are capped per workspace and per provider.
 - **Cancellation:** immediate if the provider was never called; otherwise the run notices at its next status check.
 - **Safety net:** a scheduled task every 5 minutes settles finished jobs, expires old ones and re-dispatches stranded ones (at most 5 times).
 

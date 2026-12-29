@@ -10,7 +10,7 @@ import { getDb } from "@/server/db/client";
 import { aiUsage, generationJobs, users, workspaceMembers, workspaces } from "@/server/db/schema";
 import type { JobQueue } from "@/server/jobs/queue";
 import { abandonJob, reconcileJobs, runJob } from "@/server/jobs/runner";
-import { cancelGeneration, enqueueGeneration, getJob, MAX_ACTIVE_JOBS_PER_WORKSPACE } from "@/server/jobs/service";
+import { cancelGeneration, enqueueGeneration, getJob } from "@/server/jobs/service";
 import { jobReservationId } from "@/server/jobs/store";
 
 // A stand-in that exists only in tests: no real video provider is connected.
@@ -216,7 +216,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("durable generation jobs", () =>
 
   it("limits how many jobs a workspace runs at once", async () => {
     const { enqueue } = await setup();
-    for (let index = 0; index < MAX_ACTIVE_JOBS_PER_WORKSPACE; index += 1) await enqueue({ idempotencyKey: `k${index}` });
+    for (let index = 0; index < 3; index += 1) await enqueue({ idempotencyKey: `k${index}` });
     await expect(enqueue({ idempotencyKey: "extra" })).rejects.toMatchObject({ reason: "too_many_jobs" });
   });
 

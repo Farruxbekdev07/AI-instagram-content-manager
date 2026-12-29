@@ -16,7 +16,7 @@ const TOKEN_UNITS: readonly UsageUnit[] = ["inputTokens", "outputTokens"];
 
 /** Thrown before a paid provider call when it must not be made. */
 export class AiBudgetError extends Error {
-  constructor(readonly reason: "exhausted" | "misconfigured") {
+  constructor(readonly reason: "exhausted" | "workspace_exhausted" | "misconfigured") {
     super("AI generation is temporarily unavailable.");
     this.name = "AiBudgetError";
   }
@@ -33,21 +33,24 @@ export class AiDuplicateUsageError extends Error {
 const price = z.number().nonnegative().optional();
 const pricesSchema = z.record(z.string(), z.object({ input: price, output: price, image: price, audioSecond: price, videoSecond: price, character: price }).strict());
 const budgetSchema = z.coerce.number().nonnegative().finite();
+const day = 24 * 60 * 60 * 1000;
 const windows = [
-  { env: "AI_GLOBAL_DAILY_BUDGET_USD", ms: 24 * 60 * 60 * 1000 },
-  { env: "AI_GLOBAL_MONTHLY_BUDGET_USD", ms: 30 * 24 * 60 * 60 * 1000 },
+  { env: "AI_GLOBAL_DAILY_BUDGET_USD", scope: "global", ms: day },
+  { env: "AI_GLOBAL_MONTHLY_BUDGET_USD", scope: "global", ms: 30 * day },
+  { env: "AI_WORKSPACE_DAILY_BUDGET_USD", scope: "workspace", ms: day },
+  { env: "AI_WORKSPACE_MONTHLY_BUDGET_USD", scope: "workspace", ms: 30 * day },
 ] as const;
 
 /** Server environment only; there is intentionally no runtime endpoint to change it. */
 function spendingConfig() {
-  const limits = windows.flatMap(({ env, ms }) => {
+  const limits = windows.flatMap(({ env, scope, ms }) => {
     const raw = process.env[env]?.trim();
     if (!raw) return [];
     const usd = budgetSchema.safeParse(raw);
     // An unreadable limit must not silently mean "no limit".
     if (!usd.success) throw misconfigured(env);
     // Rounded down: a limit is never read as larger than written.
-    return [{ ms, micros: Number(toFixedInteger(usd.data, 6, "down")) }];
+    return [{ scope, ms, micros: Number(toFixedInteger(usd.data, 6, "down")) }];
   });
   const raw = process.env.AI_MODEL_PRICES?.trim();
   let prices: z.infer<typeof pricesSchema> = {};
@@ -132,6 +135,10 @@ export async function settleUsage({ workspaceId, id, usage }: { workspaceId: str
     return reserved == null ? unitPrice(sheet, unit) : parsePriceMicros(reserved);
   };
   const computed = usage.kind === "actual" ? costOf(units, priceOf) : usage.kind === "none" ? 0 : row.costMicros;
+  // The reservation is meant to be an upper bound; say so if a provider broke it.
+  if (usage.kind === "actual" && row.costMicros !== null && computed !== null && computed > row.costMicros) {
+    logger.warn("ai_usage_exceeded_reservation", { workspaceId, provider: row.provider, model: row.model, reservedMicros: row.costMicros, costMicros: computed });
+  }
   // Usage that cannot be priced keeps the reservation counted.
   const costMicros = computed ?? row.costMicros;
   const applied = await getDb().update(aiUsage)
@@ -159,7 +166,7 @@ export async function settleUsage({ workspaceId, id, usage }: { workspaceId: str
   return { applied: applied.length > 0, costMicros };
 }
 
-/** Records what each provider call costs and enforces the global limits. */
+/** Records what each provider call costs and enforces the spending limits. */
 export function createUsageMeter({ workspaceId, runId }: { workspaceId: string; runId: string }) {
   const totals = { inputTokens: 0, outputTokens: 0, costMicros: 0, priced: false };
 
@@ -177,13 +184,14 @@ export function createUsageMeter({ workspaceId, runId }: { workspaceId: string; 
       try {
         await getDb().transaction(async (tx) => {
           if (limits.length) {
-            // One lock for the whole installation: check and reservation are atomic.
+            // One lock for the whole installation: check and reservation are atomic for every limit.
             await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('ai:global-budget', 0))`);
             for (const limit of limits) {
-              const [spent] = await tx.select({ micros: sum(aiUsage.costMicros) }).from(aiUsage).where(gte(aiUsage.createdAt, new Date(Date.now() - limit.ms)));
+              const [spent] = await tx.select({ micros: sum(aiUsage.costMicros) }).from(aiUsage)
+                .where(and(gte(aiUsage.createdAt, new Date(Date.now() - limit.ms)), limit.scope === "workspace" ? eq(aiUsage.workspaceId, workspaceId) : undefined));
               if (Number(spent.micros ?? 0) + (reserved ?? 0) > limit.micros) {
-                logger.error("ai_budget_exhausted", undefined, { windowHours: limit.ms / 3_600_000 });
-                throw new AiBudgetError("exhausted");
+                logger.error("ai_budget_exhausted", undefined, { windowHours: limit.ms / 3_600_000, scope: limit.scope, workspaceId });
+                throw new AiBudgetError(limit.scope === "workspace" ? "workspace_exhausted" : "exhausted");
               }
             }
           }

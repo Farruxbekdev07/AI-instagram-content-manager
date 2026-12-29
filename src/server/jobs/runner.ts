@@ -25,7 +25,8 @@ export type RunnerContext = {
 /** `busy`: another run owns the job. Retryable problems are thrown instead. */
 export type RunResult = "finished" | "busy" | "missing";
 
-const rejected = (error: unknown): error is AiProviderError => error instanceof AiProviderError && error.httpStatus !== undefined && error.httpStatus >= 400 && error.httpStatus < 500;
+/** Nothing was started: the provider refused the request, or it was never sent. */
+const rejected = (error: unknown): error is AiProviderError => error instanceof AiProviderError && (error.stage === "configuration" || (error.httpStatus !== undefined && error.httpStatus >= 400 && error.httpStatus < 500));
 const retryable = (error: unknown) => !(error instanceof AiProviderError) || error.retryable;
 const category = (error: unknown) => (error instanceof AiProviderError ? `${error.stage}${error.httpStatus ? `_${error.httpStatus}` : ""}` : "unexpected");
 
@@ -110,7 +111,7 @@ async function start(job: Job, operations: AsyncOperations, context: RunnerConte
     const refused = rejected(error) && !job.startRequestedAt;
     if (refused) await updateHeld(marked, context.token, { startRequestedAt: null });
     if (retryable(error) && (refused || operations.idempotentStart)) throw error;
-    return finished(marked, { status: "failed", errorCategory: refused || operations.idempotentStart ? category(error) : "start_outcome_unknown" });
+    return finished(marked, { status: "failed", errorCategory: refused || operations.idempotentStart ? category(error) : `start_outcome_unknown:${category(error)}` });
   }
   return (await updateHeld(marked, context.token, { operationId })) ?? lost(job);
 }
@@ -148,7 +149,7 @@ async function advance(claimed: Job, context: RunnerContext, adapters: Record<st
   }
 
   for (let delay = 5; ; delay = Math.min(delay * 2, 30)) {
-    const request = { model: job.model, operationId: job.operationId!, correlationId: job.correlationId };
+    const request = { model: job.model, operationId: job.operationId!, input: job.input, correlationId: job.correlationId };
     let state;
     try {
       state = await operations.check(request);
@@ -158,7 +159,20 @@ async function advance(claimed: Job, context: RunnerContext, adapters: Record<st
     }
     if (state.status === "succeeded") {
       const measured = Object.values(state.units).some((value) => value > 0);
-      return finished(job, { status: "succeeded", output: state.output, usage: measured ? { kind: "actual", units: state.units } : { kind: "unknown" } });
+      const usage = measured ? { kind: "actual" as const, units: state.units } : { kind: "unknown" as const };
+      let output = state.output;
+      if (operations.persist) {
+        if (await workspaceClosing(workspaceId)) return finished(job, { status: "canceled", errorCategory: "account_deletion", usage });
+        // Copying can take minutes: renew the lease first.
+        if (!(await updateHeld(job, context.token, {}))) return lost(job);
+        try {
+          output = await operations.persist({ workspaceId, jobId, model: job.model, output, correlationId: job.correlationId });
+        } catch (error) {
+          if (retryable(error) && job.deadlineAt > new Date()) throw error;
+          return finished(job, { status: "failed", errorCategory: category(error), usage });
+        }
+      }
+      return finished(job, { status: "succeeded", output, usage });
     }
     if (state.status === "failed") return finished(job, { status: "failed", errorCategory: state.errorCategory.slice(0, 80), usage: { kind: state.billed ? "unknown" : "none" } });
 
@@ -172,13 +186,16 @@ async function advance(claimed: Job, context: RunnerContext, adapters: Record<st
 }
 
 /** For a run that will not come back: retries used up, or canceled in the runner's dashboard. */
-export async function abandonJob(jobId: string, workspaceId: string, token: string, status: "failed" | "canceled", errorCategory: string): Promise<void> {
+export async function abandonJob(jobId: string, workspaceId: string, token: string, status: "failed" | "canceled", errorCategory: string, adapters: Record<string, ProviderAdapter> = ADAPTERS): Promise<void> {
   const job = await findJob(workspaceId, jobId);
   if (!job) return;
   // A duplicate run that dies must not end a job another run is working on.
   if (job.leaseOwner && job.leaseOwner !== token && job.leaseUntil && job.leaseUntil > new Date()) return;
   const cause = errorCategory === "retries_exhausted" && job.errorCategory ? `${errorCategory}:${job.errorCategory}` : errorCategory;
-  if (!(await finishJob(job, { status, errorCategory: cause }))) await lost(job);
+  // Nobody will look at the operation again, so ask the provider to stop it.
+  const operations = adapters[job.provider]?.operations;
+  const usage = isActive(job) && operations && job.operationId ? await stopOperation(operations, job) : undefined;
+  if (!(await finishJob(job, { status, errorCategory: cause, usage }))) await lost(job);
 }
 
 /**

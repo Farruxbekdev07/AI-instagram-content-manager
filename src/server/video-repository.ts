@@ -156,3 +156,8 @@ export async function saveVideoPost(workspaceId: string, assetId: string, post: 
     .returning({ id: videoAssets.id });
   return Boolean(asset);
 }
+
+export async function isVideoStorageFull(workspaceId: string): Promise<boolean> {
+  const [stored] = await getDb().select({ bytes: sql<string>`coalesce(sum(${videoAssets.sizeBytes}), 0)` }).from(videoAssets).where(eq(videoAssets.workspaceId, workspaceId));
+  return Number(stored.bytes) >= WORKSPACE_STORAGE_LIMIT_BYTES;
+}

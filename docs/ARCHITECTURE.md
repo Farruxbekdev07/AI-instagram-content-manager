@@ -89,7 +89,7 @@ Each run stores provider, model and prompt/schema versions in columns, and routi
 To add a provider: write an adapter, register it in `orchestrator.ts`, add catalog entries and prices. To add a model version: add a catalog entry (or set `AI_MODEL`). The data block lowers prompt-injection risk but does not remove it. The explicit model selection has no UI or client input yet.
 
 ## Background jobs (`src/server/jobs`, `trigger/`)
-For generations that finish later (image, video, audio, avatar). Text generation stays synchronous and does not use this. **No provider implements `operations` yet**, so every enqueue is currently refused; there is no UI, action or API route either.
+For generations that finish later (image, video, audio, avatar). Text generation stays synchronous and does not use this. Video generation through fal.ai ([below](#video-generation-falai)) is the only kind with a provider; image, audio and avatar jobs are refused.
 
 | Part | Role |
 |---|---|
@@ -100,10 +100,10 @@ For generations that finish later (image, video, audio, avatar). Text generation
 
 The `generation_jobs` row is the record; the runner can be replayed against it.
 - **Duplicates:** one job per workspace and idempotency key; one ledger row per job; a lease so one run works on a job; a global Trigger.dev idempotency key per dispatch.
-- **Starting once:** `start_requested_at` is written before the provider is called. Unless the adapter declares `idempotentStart`, a start with an unknown outcome is never repeated: the job fails as `start_outcome_unknown`.
+- **Starting once:** `start_requested_at` is written before the provider is called. Unless the adapter declares `idempotentStart`, a start with an unknown outcome is never repeated: the job fails as `start_outcome_unknown:<cause>`.
 - **Billing:** the maximum cost is reserved before dispatch. The final status and billing decision are stored in one update, then applied to the ledger, which ignores repeats. Never called: released. Measured: billed. Unknown: the reservation stays.
-- **Retries:** up to 5 attempts, exponential backoff from 2 to 60 seconds. A job expires 60 minutes after creation. Active jobs are capped per workspace and per provider.
-- **Cancellation:** immediate if the provider was never called; otherwise the run notices at its next status check.
+- **Retries:** up to 5 attempts, exponential backoff from 2 to 60 seconds. A job expires 60 minutes after creation. Active jobs are capped per workspace and per provider, and each workspace has a daily limit per kind (`AI_DAILY_JOB_LIMIT`, default 10).
+- **Cancellation:** immediate if the provider was never called; otherwise the run notices at its next status check. An abandoned or expired job also asks the provider to cancel.
 - **Safety net:** a scheduled task every 5 minutes settles finished jobs, expires old ones and re-dispatches stranded ones (at most 5 times).
 
 ### Trigger.dev setup (manual)
@@ -116,7 +116,20 @@ The `generation_jobs` row is the record; the runner can be replayed against it.
 Local: put `DATABASE_URL` and the development `TRIGGER_SECRET_KEY` in `.env.local`, then run `npm run dev` and `TRIGGER_PROJECT_REF=<ref> npx trigger.dev@4.9.10 dev` side by side. Pushing to git does not deploy tasks.
 
 ### Adding a provider
-Implement `ProviderAdapter.operations` (input schema, `maxUnits`, `start`, `check`, optional `cancel`), register it in `providers/index.ts`, add the model to the catalog and its unit prices. Outputs that are files must be copied to private storage by the adapter.
+Implement `ProviderAdapter.operations` (input schema, `maxUnits`, `start`, `check`, optional `cancel` and `persist`), register it in `providers/index.ts`, add the model to the catalog and its unit prices. Outputs that are files must be copied to private storage in `persist`: the runner marks a job successful only after it returns, and keeps only what it returns.
+
+## Video generation (fal.ai)
+| Part | Role |
+|---|---|
+| `ai/video-config.ts` | Endpoint IDs and accepted settings from the environment; no built-in model |
+| `ai/providers/fal.ts` | Queue REST API: submit, status, result, cancel. The key is only sent to `queue.fal.run` |
+| `generated-video.ts` | Downloads the output from `*.fal.media` only, checks it is an MP4 up to 100 MB, stores it under the workspace and adds it to the video library |
+| `video-generation.ts` | Availability, request checks, what the browser may see |
+| `video-inputs.ts` | Optional starting image: private bucket, short-lived signed URL for fal, deleted when the job ends |
+
+`/videos/generate` uses server actions to start and cancel, and polls `GET /api/video-jobs`. The generated asset has the job's ID, so a repeated copy stores it once. A copy that keeps failing ends the job as failed while the provider charge stays recorded.
+
+**Endpoint contract.** The adapter sends `prompt`, `duration` (seconds as a string), `resolution` and `aspect_ratio` (or `image_url` instead of the latter for the image endpoint), and reads `video.url` from the result. Check the endpoint's API page before configuring it; one with other names or formats (such as `"8s"`) needs a code change.
 
 ## Failure handling
 Bounded retries and timeouts for AI calls. Future background jobs must be idempotent and record their last success.

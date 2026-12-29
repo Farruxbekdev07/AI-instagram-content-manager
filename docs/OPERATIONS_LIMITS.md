@@ -64,4 +64,30 @@ A workspace has one owner today, so per-workspace limits are per-user limits.
 Text breaker state is per server instance and is lost on restart. For jobs, new work for a provider is refused when its last `AI_CIRCUIT_FAILURES` results within 5 minutes were all outages (read from the database). Text generation does not depend on Trigger.dev or any video provider.
 
 ## Video (fal.ai)
-**Not integrated.** No adapter implements long-running operations, so no video job can be created. The job limits, reservation and health check apply to any adapter added later; its prices must be configured first, and its `maxUnits` must be a true upper bound.
+Integrated and tested against mocks; **no real fal.ai request has been made yet**.
+
+| Variable | Where | Meaning |
+|---|---|---|
+| `FAL_KEY` | web and worker | Server-side API key |
+| `FAL_VIDEO_MODEL` | web | Text-to-video endpoint ID |
+| `FAL_VIDEO_IMAGE_MODEL` | web | Optional image-to-video endpoint ID |
+| `FAL_VIDEO_DURATIONS`, `FAL_VIDEO_RESOLUTIONS`, `FAL_VIDEO_ASPECT_RATIOS` | web | Comma-separated values offered to users |
+| `AI_MODEL_PRICES` | web and worker | A `videoSecond` price in USD for each endpoint ID |
+| `AI_DAILY_JOB_LIMIT` | web | Videos per workspace per 24 hours (default 10) |
+
+There are no default models or prices. The page also needs `TRIGGER_SECRET_KEY` and working video storage (`S3_*`, and `VIDEO_UPLOADS_ENABLED=true` in production); the worker needs `DATABASE_URL`, `S3_*` and the four budgets.
+
+Example, from fal's published pages for PixVerse V5.6 (read October–November 2026; **verify again before use**):
+
+```
+FAL_VIDEO_MODEL=fal-ai/pixverse/v5.6/text-to-video
+FAL_VIDEO_IMAGE_MODEL=fal-ai/pixverse/v5.6/image-to-video
+FAL_VIDEO_DURATIONS=5,8
+FAL_VIDEO_RESOLUTIONS=540p,720p
+FAL_VIDEO_ASPECT_RATIOS=9:16,16:9,1:1
+AI_MODEL_PRICES={...text model prices...,"fal-ai/pixverse/v5.6/text-to-video":{"videoSecond":0.05},"fal-ai/pixverse/v5.6/image-to-video":{"videoSecond":0.05}}
+```
+
+fal prices these per video, and this system per second, so set the **highest** per-second rate among the enabled options: 0.05 covers the no-audio prices for 5 and 8 seconds at 540p and 720p (at most $0.40 for 8 s). Shorter or lower-resolution videos are then recorded above what fal bills. Adding 1080p needs a higher rate.
+
+Charges are recorded as: not billed when the submission is refused, when the request is removed from the queue, or when fal reports a server-side failure; billed otherwise, including unclear cases. Compare with fal's usage page: how fal bills rejected or cancelled requests is not fully documented.

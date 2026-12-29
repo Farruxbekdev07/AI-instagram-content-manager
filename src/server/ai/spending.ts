@@ -110,6 +110,11 @@ function checkConfig() {
   return { ...budgets, prices, models, unpriced, general };
 }
 
+/** Whether a price is configured for this unit of a model. */
+export function hasUnitPrice(model: string, unit: UsageUnit): boolean {
+  return readPrices().prices[model]?.[PRICE_FIELDS[unit]] !== undefined;
+}
+
 /** Run at server start, so a bad deployment is visible before the first request. */
 export function reportAiConfig(): string[] {
   const { general, unpriced, models } = checkConfig();

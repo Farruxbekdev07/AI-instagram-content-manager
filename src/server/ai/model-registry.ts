@@ -1,4 +1,5 @@
 import type { Capability, Modality, UsageUnit } from "./core/types";
+import { readVideoConfig } from "./video-config";
 
 /** USD per million tokens for `input`/`output`; USD per unit for the rest. */
 export type PriceSheet = { input?: number; output?: number; image?: number; audioSecond?: number; videoSecond?: number; character?: number };
@@ -28,6 +29,22 @@ export const MODEL_CATALOG: readonly ModelDefinition[] = [
   textModel("gemini", "gemini-3.8-flash", 100),
   textModel("gemini", "gemini-3.6-flash", 90),
 ];
+
+const videoModel = (modelId: string, qualityRank: number, inputs: readonly Modality[]): ModelDefinition => ({
+  provider: "fal", modelId, qualityRank, capabilities: ["video-generation"], inputs, outputs: ["video"], limits: {}, status: "available",
+});
+
+/**
+ * The fixed text models plus the video endpoints the operator configured. Video
+ * model names live in the environment, so none is assumed here.
+ */
+export function modelCatalog(env: Record<string, string | undefined> = process.env): readonly ModelDefinition[] {
+  const read = env.FAL_KEY?.trim() ? readVideoConfig(env) : undefined;
+  if (!read || !("config" in read)) return MODEL_CATALOG;
+  const { model, imageModel } = read.config;
+  const video = imageModel === model ? [videoModel(model, 2, ["text", "image"])] : [videoModel(model, 2, ["text"]), ...(imageModel ? [videoModel(imageModel, 1, ["image"])] : [])];
+  return [...MODEL_CATALOG, ...video];
+}
 
 export const modelKey = (model: Pick<ModelDefinition, "provider" | "modelId">) => `${model.provider}:${model.modelId}`;
 

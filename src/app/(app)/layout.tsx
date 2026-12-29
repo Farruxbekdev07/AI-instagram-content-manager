@@ -9,6 +9,7 @@ const navigation = [
   { href: "/drafts", label: "Drafts" },
   { href: "/history", label: "Generation history" },
   { href: "/videos", label: "Video library" },
+  { href: "/videos/generate", label: "Video generation" },
   { href: "/settings", label: "Settings" },
 ];
 

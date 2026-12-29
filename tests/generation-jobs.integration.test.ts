@@ -149,7 +149,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("durable generation jobs", () =>
     await run(job.id);
     await run(job.id);
     expect(start).toHaveBeenCalledTimes(1);
-    expect(await getJob(workspaceId, job.id)).toMatchObject({ status: "failed", errorCategory: "start_outcome_unknown" });
+    expect(await getJob(workspaceId, job.id)).toMatchObject({ status: "failed", errorCategory: "start_outcome_unknown:provider_transport" });
     expect(await ledger(workspaceId)).toMatchObject([{ outcome: "assumed_billed", costMicros: 1_000_000 }]);
   });
 

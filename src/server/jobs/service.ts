@@ -1,6 +1,6 @@
 import "server-only";
 import { isDeepStrictEqual } from "node:util";
-import { and, count, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNotNull, notInArray, or, sql } from "drizzle-orm";
 import type { ProviderAdapter, TaskType } from "../ai/core/types";
 import { modelKey, type ModelDefinition } from "../ai/model-registry";
 import { ADAPTERS } from "../ai/providers";
@@ -16,12 +16,14 @@ import { ACTIVE, findJob, finishJob, isActive, jobReservationId, owned, settleJo
 export type JobKind = Extract<TaskType, "image_generation" | "video_generation" | "audio_generation" | "avatar_generation">;
 /** How far back provider failures count against new jobs. */
 export const PROVIDER_HEALTH_WINDOW_MS = 5 * 60_000;
-const OUTAGE_CATEGORY = /provider_(transport|http_(401|402|403|429|5\d\d))/;
+// Matches the stored category itself or the cause after "retries_exhausted:" and "start_outcome_unknown:".
+const OUTAGE_CATEGORY = /(^|:)(provider_)?(transport|deadline|http_(401|402|403|429|5\d\d))$/;
 export const JOB_DEADLINE_MS = 60 * 60 * 1000;
 
 const JOB_ERRORS = {
   unavailable: "This kind of generation is not available.",
   too_many_jobs: "Too many generations are already running.",
+  daily_limit: "Your workspace reached its daily limit for this kind of generation.",
   busy: "The service is busy. Try again in a few minutes.",
   provider_unavailable: "The provider keeps failing. Try again in a few minutes. Nothing was charged.",
   key_conflict: "This request key was already used for something else.",
@@ -106,6 +108,12 @@ export async function enqueueGeneration(
     if (existing) return { job: existing, created: false };
     const [active] = await tx.select({ total: count() }).from(generationJobs).where(and(eq(generationJobs.workspaceId, workspaceId), inArray(generationJobs.status, ACTIVE)));
     if (active.total >= operationalLimit("AI_MAX_ACTIVE_JOBS_PER_WORKSPACE")) throw new JobError("too_many_jobs");
+    // Every job that may have cost money counts; ones the provider never saw and that ended do not.
+    const [today] = await tx.select({ total: count() }).from(generationJobs).where(and(
+      eq(generationJobs.workspaceId, workspaceId), eq(generationJobs.kind, kind), gt(generationJobs.createdAt, new Date(Date.now() - 24 * 60 * 60_000)),
+      or(notInArray(generationJobs.status, ["failed", "canceled"]), isNotNull(generationJobs.startRequestedAt)),
+    ));
+    if (today.total >= operationalLimit("AI_DAILY_JOB_LIMIT")) throw new JobError("daily_limit");
     // Backpressure per provider across all workspaces. Expired jobs do not hold a place.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('ai-jobs:global', 0))`);
     const [queued] = await tx.select({ total: count() }).from(generationJobs)

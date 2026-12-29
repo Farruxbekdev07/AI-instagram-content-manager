@@ -1,5 +1,5 @@
 import { TASK_CAPABILITIES, type TaskType } from "./core/types";
-import { findOrDeclare, MODEL_CATALOG, modelKey, type ModelDefinition } from "./model-registry";
+import { findOrDeclare, modelCatalog, modelKey, type ModelDefinition } from "./model-registry";
 
 export type ModelSelection = { modelKey: string; allowFallback?: boolean };
 export type RoutePlan = { mode: "auto" | "explicit"; reason: string; models: ModelDefinition[] };
@@ -14,7 +14,8 @@ export class AiRoutingError extends Error {
  * unless the caller allows it.
  */
 export function planRoute(task: TaskType, options: { selection?: ModelSelection; catalog?: readonly ModelDefinition[]; env?: Record<string, string | undefined> } = {}): RoutePlan {
-  const { selection, catalog = MODEL_CATALOG, env = process.env } = options;
+  const { selection, env = process.env } = options;
+  const catalog = options.catalog ?? modelCatalog(env);
   const capability = TASK_CAPABILITIES[task];
   // AI_PROVIDER, AI_MODEL and AI_FALLBACK_MODEL configure text generation only.
   const text = capability === "structured-text";

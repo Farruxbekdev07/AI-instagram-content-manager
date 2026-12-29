@@ -12,7 +12,8 @@ Priorities for the AI Instagram Video Studio MVP, in order.
 - [ ] Idea → Script → Storyboard, editable and saved per workspace
 
 ## M2 — Video generation
-- [ ] First real provider behind the job foundation, output copied to private storage
+- [x] First real provider behind the job foundation, output copied to private storage (fal.ai; tested against mocks)
+- [ ] Verify one real fal.ai generation in staging, including cancellation and the billed amount
 - [ ] Basic edit and export
 
 ## M3 — Publish to Instagram (optional module, [design](PUBLISHING.md))
@@ -45,7 +46,7 @@ The sections below are the engineering checklists behind these milestones.
 ## P1 — Durable jobs (after P0)
 - [x] Job table, runner, Trigger.dev tasks, idempotency, cancellation, billing settlement
 - [ ] Create the Trigger.dev project, set its variables and deploy the tasks
-- [ ] First real asynchronous provider adapter, with output storage
+- [x] First real asynchronous provider adapter, with output storage
 - [ ] Provider webhooks and invoice reconciliation
 
 ## Completed foundation

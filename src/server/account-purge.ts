@@ -6,6 +6,7 @@ import { isMissingTable } from "./db/errors";
 import { accountDeletions, users, videoAssets, workspaceMembers, workspaces } from "./db/schema";
 import { logger } from "./logger";
 import { cleanupExpiredVideoUploads } from "./video-cleanup";
+import { removeWorkspaceInputImages } from "./video-inputs";
 import { markAllVideoAssetsForDeletion } from "./video-repository";
 
 const openStatuses: Array<"scheduled" | "purging"> = ["scheduled", "purging"];
@@ -44,6 +45,7 @@ async function purgeAccount(deletionId: string, userId: string): Promise<boolean
   const [user] = await getDb().select({ authSubject: users.authSubject }).from(users).where(eq(users.id, userId)).limit(1);
   const sole = user ? await soleOwnedWorkspaces(userId) : [];
   for (const workspaceId of sole) {
+    await removeWorkspaceInputImages(workspaceId).catch((error: unknown) => { if (!isMissingTable(error)) throw error; });
     if (!(await videoCount(workspaceId))) continue;
     await markAllVideoAssetsForDeletion(workspaceId);
     await cleanupExpiredVideoUploads({ workspaceId });

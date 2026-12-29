@@ -72,9 +72,14 @@ export type AsyncOperations<I = unknown, O = unknown> = {
   idempotentStart: boolean;
   /** Throw `AiProviderError`; a 4xx `httpStatus` means nothing was started. */
   start(request: { model: string; input: I; idempotencyKey: string; correlationId: string }): Promise<{ operationId: string }>;
-  check(request: { model: string; operationId: string; correlationId: string }): Promise<OperationState<O>>;
+  check(request: { model: string; operationId: string; input: I; correlationId: string }): Promise<OperationState<O>>;
   /** `billed: false` only when the provider confirms there is no charge. */
   cancel?(request: { model: string; operationId: string; correlationId: string }): Promise<{ billed: boolean }>;
+  /**
+   * Copies a finished output (provider URLs expire) into our own storage and
+   * returns what the job keeps. Must be safe to repeat for the same job.
+   */
+  persist?(request: { workspaceId: string; jobId: string; model: string; output: O; correlationId: string }): Promise<unknown>;
 };
 
 export type ProviderAdapter = {

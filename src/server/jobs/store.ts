@@ -5,6 +5,7 @@ import type { CallUsage } from "../ai/core/types";
 import { reservationId, settleUsage } from "../ai/spending";
 import { getDb } from "../db/client";
 import { generationJobs } from "../db/schema";
+import { removeInputImage } from "../video-inputs";
 
 export type Job = typeof generationJobs.$inferSelect;
 export const ACTIVE: Job["status"][] = ["queued", "running"];
@@ -52,5 +53,7 @@ export async function finishJob(job: Pick<Job, "id" | "workspaceId">, outcome: O
   if (!finished) return false;
   logger.info("ai_job_finished", { jobId: finished.id, correlationId: finished.correlationId, status: finished.status, ...(finished.errorCategory ? { errorCategory: finished.errorCategory } : {}) });
   await settleJob(finished);
+  // The provider no longer needs the starting image.
+  await removeInputImage(finished.workspaceId, finished.input);
   return true;
 }

@@ -49,7 +49,7 @@ function publicHttpMessage(status: number): string {
   if (status === 404) return "The configured Gemini model or endpoint was not found.";
   if (status === 429) return "Gemini quota or rate limits were reached.";
   if (status === 502) return "Gemini temporarily returned a gateway error. Please try again shortly.";
-  if (status === 503) return "Gemini is temporarily unavailable or overloaded.";
+  if (status === 503) return "Gemini is temporarily unavailable or overloaded. Try again in a minute.";
   if (status === 500) return "Gemini returned a temporary internal error.";
   if (status === 504) return "Gemini took too long to respond. Please try again shortly.";
   if (status === 408) return "Gemini did not complete the request in time.";
@@ -66,11 +66,6 @@ export function retryAfterDelayMs(value: string | null, now = Date.now()): numbe
   if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds * 1000);
   const date = Date.parse(value);
   return Number.isFinite(date) ? Math.max(0, date - now) : undefined;
-}
-
-export function boundedRetryAfterDelayMs(value: string | null, now = Date.now()): number | undefined {
-  const delayMs = retryAfterDelayMs(value, now);
-  return delayMs === undefined ? undefined : Math.min(delayMs, MAX_BACKOFF_MS);
 }
 
 function backoffDelayMs(retryNumber: number): number {
@@ -130,8 +125,10 @@ async function generateWithModel<T>(input: StructuredRequest<T>): Promise<Struct
         const providerRequestId = safeCode(response.headers.get("x-goog-request-id") ?? response.headers.get("x-request-id"));
         const diagnosticMessage = publicHttpMessage(response.status);
         const durationMs = Date.now() - attemptStartedAt;
-        const delayMs = boundedRetryAfterDelayMs(response.headers.get("retry-after")) ?? backoffDelayMs(attempt);
-        const shouldRetry = retryable && attempt <= MAX_RETRIES && fitsDeadline(delayMs);
+        const delayMs = retryAfterDelayMs(response.headers.get("retry-after")) ?? backoffDelayMs(attempt);
+        // A longer wait than we can hold a request for is not shortened: retrying early
+        // only adds load, so the fallback model gets the time instead.
+        const shouldRetry = retryable && attempt <= MAX_RETRIES && delayMs <= MAX_BACKOFF_MS && fitsDeadline(delayMs);
         const event = shouldRetry ? "provider_retry" : "provider_http_error";
         logProviderAttempt({ correlationId: input.correlationId, modelId: input.model, providerRole: input.providerRole, attempt, httpStatus: response.status, geminiErrorStatus: providerStatus ?? null, sanitizedErrorMessage: diagnosticMessage, requestDurationMs: durationMs, outcome: "http_error" });
         logSafeDiagnostic({ event, correlationId: input.correlationId, modelId: input.model, providerRole: input.providerRole, attempt, durationMs, httpStatus: response.status, providerCode, providerStatus, providerRequestId, providerErrorMessage: diagnosticMessage, ...(shouldRetry ? { retryAfterMs: delayMs } : {}) });

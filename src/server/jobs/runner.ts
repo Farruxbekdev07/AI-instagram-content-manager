@@ -123,6 +123,21 @@ export async function runJob(jobId: string, workspaceId: string, context: Runner
     return current ? lost(current) : "missing";
   }
   logger.info("ai_job_running", { jobId, correlationId: job.correlationId, attempt: job.attempts });
+  try {
+    return await advance(job, context, adapters);
+  } catch (error) {
+    // Kept on the row: if the runner gives up, this is why.
+    await getDb().update(generationJobs).set({ errorCategory: category(error) })
+      .where(and(owned(workspaceId, jobId), eq(generationJobs.status, "running"), eq(generationJobs.leaseOwner, context.token)))
+      .catch((failure: unknown) => logger.error("ai_job_error_record_failed", failure, { jobId }));
+    throw error;
+  }
+}
+
+/** Takes a claimed job as far as it can go in this run. */
+async function advance(claimed: Job, context: RunnerContext, adapters: Record<string, ProviderAdapter>): Promise<RunResult> {
+  let job = claimed;
+  const { id: jobId, workspaceId } = claimed;
   const operations = adapters[job.provider]?.operations;
   if (!operations) return finished(job, { status: "failed", errorCategory: "provider_unavailable" });
 
@@ -162,7 +177,8 @@ export async function abandonJob(jobId: string, workspaceId: string, token: stri
   if (!job) return;
   // A duplicate run that dies must not end a job another run is working on.
   if (job.leaseOwner && job.leaseOwner !== token && job.leaseUntil && job.leaseUntil > new Date()) return;
-  if (!(await finishJob(job, { status, errorCategory }))) await lost(job);
+  const cause = errorCategory === "retries_exhausted" && job.errorCategory ? `${errorCategory}:${job.errorCategory}` : errorCategory;
+  if (!(await finishJob(job, { status, errorCategory: cause }))) await lost(job);
 }
 
 /**

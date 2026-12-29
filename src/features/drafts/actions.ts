@@ -87,6 +87,9 @@ export async function generateContentAction(_previous: FormActionState, formData
     if (error instanceof AiDuplicateRequestError) return { status: "error", message: "This request was already submitted. Start a new generation if you still need content." };
     if (error instanceof AiProviderError) {
       console.error("[ai-generation]", JSON.stringify({ event: "content_action_failed", correlationId: error.correlationId, stage: error.stage, modelId: error.modelId, providerRole: error.providerRole, attempt: error.attempt, durationMs: error.durationMs, httpStatus: error.httpStatus, providerCode: error.providerCode, providerStatus: error.providerStatus, sanitizedErrorMessage: error.message }));
+      // The provider message is written by the adapter and never contains its response.
+      const status = error.httpStatus ? ` (HTTP ${error.httpStatus}${error.providerStatus ? `, ${error.providerStatus}` : ""})` : "";
+      return { status: "error", message: `${error.message}${status} Reference: ${correlationId}.` };
     } else {
       logger.error("content_action_failed", error, { correlationId, workspaceId: workspace.id });
     }

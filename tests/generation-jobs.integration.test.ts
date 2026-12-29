@@ -66,6 +66,24 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("durable generation jobs", () =>
     vi.restoreAllMocks();
   });
 
+  it("says why a job ran out of retries", async () => {
+    const { workspaceId, enqueue, run } = await setup({ check: vi.fn(async () => { throw failure(503); }) });
+    const job = await enqueue();
+    await expect(run(job.id)).rejects.toMatchObject({ httpStatus: 503, retryable: true });
+    await abandonJob(job.id, workspaceId, "run-1", "failed", "retries_exhausted");
+    expect(await getJob(workspaceId, job.id)).toMatchObject({ status: "failed", errorCategory: "retries_exhausted:provider_http_503" });
+  });
+
+  it("forgets an earlier failure once a retry succeeds", async () => {
+    const check = vi.fn(async (): Promise<OperationState<unknown>> => done).mockRejectedValueOnce(failure(503));
+    const { workspaceId, enqueue, run } = await setup({ check });
+    const job = await enqueue();
+    await expect(run(job.id)).rejects.toMatchObject({ httpStatus: 503 });
+    expect(await run(job.id)).toBe("finished");
+    expect(await getJob(workspaceId, job.id)).toMatchObject({ status: "succeeded" });
+    expect((await row(job.id)).errorCategory).toBeNull();
+  });
+
   it("reserves before dispatch and bills the measured units once", async () => {
     const { workspaceId, enqueue, run, operations, queue } = await setup();
     const job = await enqueue();
@@ -120,7 +138,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("durable generation jobs", () =>
     await abandonJob(job.id, workspaceId, "run-1", "failed", "retries_exhausted");
     await abandonJob(job.id, workspaceId, "run-1", "failed", "retries_exhausted");
     expect(start).toHaveBeenCalledTimes(2);
-    expect(await getJob(workspaceId, job.id)).toMatchObject({ status: "failed", errorCategory: "retries_exhausted" });
+    expect(await getJob(workspaceId, job.id)).toMatchObject({ status: "failed", errorCategory: "retries_exhausted:provider_http_429" });
     expect(await ledger(workspaceId)).toMatchObject([{ outcome: "not_billed", costMicros: 0 }]);
   });
 

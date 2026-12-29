@@ -36,7 +36,9 @@ export function planRoute(task: TaskType, options: { selection?: ModelSelection;
   const primary = named(configured, operatorProvider) ?? ranked[0];
   if (!primary || !usable(primary)) throw new AiRoutingError("No model is available for this task.");
   const fallbackName = text ? env.AI_FALLBACK_MODEL?.trim() : undefined;
-  const fallback = fallbackName === "none" ? undefined : named(fallbackName, operatorProvider) ?? ranked[1];
+  const fallback = fallbackName === "none" ? undefined : named(fallbackName, operatorProvider)
+    // The second ranked model, or the best one when the operator already runs the second.
+    ?? [ranked[1], ranked[0]].find((model) => model && modelKey(model) !== modelKey(primary));
   const models = fallback && modelKey(fallback) !== modelKey(primary) ? [primary, fallback] : [primary];
   return { mode: "auto", reason: configured ? "operator_configured" : "quality_rank", models };
 }

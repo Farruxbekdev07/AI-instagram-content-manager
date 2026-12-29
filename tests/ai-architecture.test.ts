@@ -15,6 +15,10 @@ const keys = (plan: { models: ModelDefinition[] }) => plan.models.map(modelKey);
 afterEach(() => vi.restoreAllMocks());
 
 describe("routing", () => {
+  it("keeps a fallback when the operator's primary is the second ranked model", () => {
+    expect(keys(planRoute("content_story", { catalog, env: { AI_MODEL: "good" } }))).toEqual(["fake:good", "fake:best"]);
+  });
+
   it("picks the best ranked capable model and the next as fallback", () => {
     expect(keys(planRoute("idea_generation", { catalog, env: {} }))).toEqual(["fake:best", "fake:good"]);
     expect(planRoute("idea_generation", { catalog, env: {} }).reason).toBe("quality_rank");

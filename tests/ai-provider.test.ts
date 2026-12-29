@@ -3,7 +3,7 @@ import { z } from "zod";
 
 vi.mock("server-only", () => ({}));
 import { generateJson } from "@/server/ai/orchestrator";
-import { boundedRetryAfterDelayMs, retryAfterDelayMs } from "@/server/ai/providers/gemini";
+import { retryAfterDelayMs } from "@/server/ai/providers/gemini";
 
 const schema = z.object({ title: z.string().min(1) });
 const response = (status: number, value: unknown, headers = new Headers()) => ({ ok: status >= 200 && status < 300, status, json: async () => value, headers }) as Response;
@@ -282,11 +282,34 @@ describe("Gemini provider adapter", () => {
     expect(retryAfterDelayMs("invalid", now)).toBeUndefined();
   });
 
-  it("caps server-provided Retry-After delays to the maximum backoff", () => {
-    const now = Date.parse("2026-12-22T12:00:00.000Z");
-    expect(boundedRetryAfterDelayMs("2", now)).toBe(2000);
-    expect(boundedRetryAfterDelayMs("3600", now)).toBe(8000);
-    expect(boundedRetryAfterDelayMs("Tue, 22 Dec 2026 13:00:00 GMT", now)).toBe(8000);
-    expect(boundedRetryAfterDelayMs("invalid", now)).toBeUndefined();
+  it("recovers on the same model when a 503 clears", async () => {
+    configure();
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response(503, {}, new Headers({ "retry-after": "0" })))
+      .mockResolvedValueOnce(success("Recovered"));
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(generateJson({ system: "system", prompt: "prompt", schema, correlationId: "recovered" })).resolves.toMatchObject({ model: "primary-flash", routing: { fallback: null } });
+  });
+
+  it("goes to the fallback instead of retrying earlier than Retry-After asks", async () => {
+    configure();
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response(503, {}, new Headers({ "retry-after": "60" })))
+      .mockResolvedValueOnce(success("Fallback result"));
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(generateJson({ system: "system", prompt: "prompt", schema, correlationId: "long-retry-after" })).resolves.toMatchObject({ model: "fallback-flash" });
+    expect(models(fetch)).toEqual(["primary-flash", "fallback-flash"]);
+  });
+
+  it("reports the fallback's own error when it fails differently", async () => {
+    configure();
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response(503, {}, new Headers({ "retry-after": "60" })))
+      .mockResolvedValueOnce(response(404, {}));
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(generateJson({ system: "system", prompt: "prompt", schema, correlationId: "fallback-404" })).rejects.toMatchObject({ httpStatus: 404, providerRole: "fallback" });
   });
 });

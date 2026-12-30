@@ -135,5 +135,7 @@ Implement `ProviderAdapter.operations` (input schema, `maxUnits`, `start`, `chec
 
 **Endpoint contract.** The adapter sends `prompt`, `duration` (seconds as a string), `resolution` and `aspect_ratio` (or `image_url` instead of the latter for the image endpoint), and reads `video.url` from the result. Check the endpoint's API page before configuring it; one with other names or formats (such as `"8s"`) needs a code change.
 
+Two log events explain a video that does not start: `ai_job_dispatch_failed` (web service; the runner refused the job, with `errorStatus`; the page then shows "Saved, not sent yet") and `fal_request_rejected` (worker; HTTP status, request ID and, for 401, 402, 403 and 429, fal's explanation without keys, links or the prompt).
+
 ## Failure handling
 Bounded retries and timeouts for AI calls. Future background jobs must be idempotent and record their last success.

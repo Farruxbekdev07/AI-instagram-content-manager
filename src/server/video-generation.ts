@@ -60,8 +60,11 @@ export type VideoRequest = {
 const jobByKey = (workspaceId: string, key: string) =>
   getDb().select({ id: generationJobs.id }).from(generationJobs).where(and(eq(generationJobs.workspaceId, workspaceId), eq(generationJobs.idempotencyKey, key))).limit(1);
 
-/** `workspaceId` comes from the session. Repeating `requestKey` never starts a second video. */
-export async function startVideoGeneration(request: VideoRequest, deps: JobDeps = {}): Promise<{ jobId: string; repeated: boolean }> {
+/**
+ * `workspaceId` comes from the session. Repeating `requestKey` never starts a second video.
+ * `dispatched: false` means the job is saved but the runner did not take it.
+ */
+export async function startVideoGeneration(request: VideoRequest, deps: JobDeps = {}): Promise<{ jobId: string; repeated: true } | { jobId: string; repeated: false; dispatched: boolean }> {
   const { workspaceId, requestKey, correlationId, image, ...settings } = request;
   const status = videoGenerationStatus();
   if (!status.ready) throw new JobError("unavailable");
@@ -89,7 +92,7 @@ export async function startVideoGeneration(request: VideoRequest, deps: JobDeps 
       correlationId,
       ...(imageKey && "config" in read ? { selection: { modelKey: modelKey({ provider: "fal", modelId: read.config.imageModel! }) } } : {}),
     }, deps);
-    return { jobId: job.id, repeated: false };
+    return { jobId: job.id, repeated: false, dispatched: job.dispatched };
   } catch (error) {
     // No job means nothing will ever read the image.
     if (imageKey && !(await jobByKey(workspaceId, idempotencyKey)).length) await removeInputImage(workspaceId, { imageKey });
@@ -116,7 +119,7 @@ export async function listVideoJobs(workspaceId: string, limit = 10): Promise<Vi
     const rows = await getDb()
       .select({
         id: generationJobs.id, status: generationJobs.status, errorCategory: generationJobs.errorCategory, createdAt: generationJobs.createdAt,
-        cancelRequestedAt: generationJobs.cancelRequestedAt,
+        cancelRequestedAt: generationJobs.cancelRequestedAt, triggerRunId: generationJobs.triggerRunId,
         prompt: sql<string>`coalesce(${generationJobs.input}->>'prompt', '')`,
         videoId: sql<string | null>`(select a.id::text from video_assets a where a.id = generation_jobs.id and a.workspace_id = generation_jobs.workspace_id and a.status in ('uploaded', 'ready'))`,
       })
@@ -124,9 +127,9 @@ export async function listVideoJobs(workspaceId: string, limit = 10): Promise<Vi
       .where(and(eq(generationJobs.workspaceId, workspaceId), eq(generationJobs.kind, "video_generation")))
       .orderBy(desc(generationJobs.createdAt))
       .limit(limit);
-    return rows.map(({ id, status, errorCategory, createdAt, cancelRequestedAt, prompt, videoId }) => ({
+    return rows.map(({ id, status, errorCategory, createdAt, cancelRequestedAt, triggerRunId, prompt, videoId }) => ({
       id,
-      status: cancelRequestedAt && ["queued", "running"].includes(status) ? "canceling" : status,
+      status: cancelRequestedAt && ["queued", "running"].includes(status) ? "canceling" : status === "queued" && !triggerRunId ? "not_sent" : status,
       prompt,
       message: failureMessage(status, errorCategory),
       videoId: status === "succeeded" ? videoId : null,

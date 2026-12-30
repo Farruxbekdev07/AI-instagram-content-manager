@@ -9,8 +9,8 @@ import { cancelVideoAction, generateVideoAction } from "./actions";
 
 const field = "mt-1 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-brand";
 const POLL_MS = 5000;
-const ACTIVE = ["queued", "running", "canceling"];
-const LABELS: Record<string, string> = { queued: "Waiting to start…", running: "Generating…", canceling: "Canceling…", succeeded: "Ready", failed: "Failed", canceled: "Canceled" };
+const ACTIVE = ["not_sent", "queued", "running", "canceling"];
+const LABELS: Record<string, string> = { not_sent: "Saved, not sent yet", queued: "Waiting to start…", running: "Generating…", canceling: "Canceling…", succeeded: "Ready", failed: "Failed", canceled: "Canceled" };
 
 type Props = { durations: number[]; resolutions: string[]; aspectRatios: string[]; acceptsImage: boolean; initialJobs: VideoJobView[] };
 
@@ -65,8 +65,8 @@ export function VideoGenerator({ durations, resolutions, aspectRatios, acceptsIm
           <p className="line-clamp-2 min-w-0 break-words text-sm">{job.prompt}</p>
           <span className="shrink-0 text-xs font-medium text-muted">{LABELS[job.status] ?? job.status}</span>
         </div>
-        {(job.status === "queued" || job.status === "running") && <div className="mt-3 flex items-center gap-4">
-          <div role="progressbar" aria-label="Generating video" className="h-1.5 flex-1 animate-pulse rounded-full bg-brand/40" />
+        {["not_sent", "queued", "running"].includes(job.status) && <div className="mt-3 flex items-center gap-4">
+          {job.status !== "not_sent" && <div role="progressbar" aria-label="Generating video" className="h-1.5 flex-1 animate-pulse rounded-full bg-brand/40" />}
           <button type="button" onClick={() => void cancel(job.id)} className="text-xs font-medium text-red-600">Cancel</button>
         </div>}
         {job.message && <p className="mt-2 text-sm text-red-600">{job.message}{job.status === "failed" && <span className="block text-xs text-muted">Reference: {job.id}</span>}</p>}

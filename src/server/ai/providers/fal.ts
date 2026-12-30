@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { fetchGeneratedVideo, storeGeneratedVideo } from "../../generated-video";
+import { logger } from "../../logger";
 import { createPresignedObjectUrl, getObjectStorageConfig } from "../../video-storage";
 import { AiProviderError } from "../core/errors";
 import type { AsyncOperations, OperationState, ProviderAdapter } from "../core/types";
@@ -57,10 +58,42 @@ async function call(correlationId: string, path: string, init: { method: "GET" |
       headers: { authorization: `Key ${key}`, ...(init.body ? { "content-type": "application/json" } : {}), ...init.headers },
       ...(init.body ? { body: JSON.stringify(init.body) } : {}),
     });
-    return { status: response.status, ok: response.ok, body: (await response.json().catch(() => null)) as unknown };
+    return { status: response.status, ok: response.ok, headers: response.headers, body: (await response.json().catch(() => null)) as unknown };
   } catch {
     throw fail(correlationId, { stage: "transport", retryable: true });
   }
+}
+
+type Refusal = { phase: "submit" | "status" | "result" | "cancel"; model: string; correlationId: string; prompt?: string };
+/** Account and key problems. Other answers (422 above all) quote the user's input, so their text is never logged. */
+const EXPLAINED_STATUSES = new Set([401, 402, 403, 429]);
+const LOGGED_HEADERS = { requestId: "x-fal-request-id", falErrorType: "x-fal-error-type", falRetryable: "x-fal-retryable" };
+const MAX_DETAIL_LENGTH = 300;
+
+/** fal's own explanation without keys, links or the prompt. */
+function safeDetail(body: unknown, prompt?: string): string | undefined {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (typeof detail !== "string" || (prompt && detail.includes(prompt))) return undefined;
+  const key = process.env.FAL_KEY?.trim() ?? "";
+  let text = detail;
+  // The key is `id:secret`; either half may be quoted alone.
+  for (const secret of [key, ...key.split(":")]) if (secret.length >= 6) text = text.replaceAll(secret, "[redacted]");
+  return text
+    .replace(/\b(key|bearer)\s+\S+:\S+/gi, "$1 [redacted]")
+    .replace(/\b(?:https?:\/\/|data:)\S+/gi, "[link]")
+    .replace(/\S+@\S+/g, "[email]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_DETAIL_LENGTH) || undefined;
+}
+
+function logRefusal(response: { status: number; headers: Headers; body: unknown }, { phase, model, correlationId, prompt }: Refusal) {
+  const headers = Object.entries(LOGGED_HEADERS).flatMap(([field, name]) => {
+    const value = response.headers.get(name);
+    return value && /^[\w.:-]{1,100}$/.test(value) ? [[field, value]] : [];
+  });
+  const detail = EXPLAINED_STATUSES.has(response.status) ? safeDetail(response.body, prompt) : undefined;
+  logger.warn("fal_request_rejected", { phase, httpStatus: response.status, model, correlationId, ...Object.fromEntries(headers), ...(detail ? { detail } : {}) });
 }
 
 /**
@@ -101,7 +134,10 @@ const operations: AsyncOperations<VideoInput, { videoUrl: string }> = {
         ...(image ? { image_url: image } : { aspect_ratio: input.aspectRatio }),
       },
     });
-    if (!response.ok) throw httpFailure(correlationId, response.status);
+    if (!response.ok) {
+      logRefusal(response, { phase: "submit", model, correlationId, prompt: input.prompt });
+      throw httpFailure(correlationId, response.status);
+    }
     const accepted = submitSchema.safeParse(response.body);
     // fal took the request but the answer is unusable: it may still run and bill.
     if (!accepted.success) throw fail(correlationId, { stage: "response_envelope" });
@@ -110,6 +146,7 @@ const operations: AsyncOperations<VideoInput, { videoUrl: string }> = {
 
   async check({ model, operationId, input, correlationId }): Promise<OperationState<{ videoUrl: string }>> {
     const status = await call(correlationId, `${requestPath(model, operationId)}/status`, { method: "GET" });
+    if (!status.ok) logRefusal(status, { phase: "status", model, correlationId, prompt: (input as Partial<VideoInput>).prompt });
     if (status.status === 404) return { status: "failed", errorCategory: "fal_request_not_found", billed: true };
     if (!status.ok) throw httpFailure(correlationId, status.status);
     const state = statusSchema.safeParse(status.body);
@@ -122,6 +159,7 @@ const operations: AsyncOperations<VideoInput, { videoUrl: string }> = {
     }
     const result = await call(correlationId, requestPath(model, operationId), { method: "GET" });
     if (!result.ok) {
+      logRefusal(result, { phase: "result", model, correlationId, prompt: (input as Partial<VideoInput>).prompt });
       // Rejected input or content: final, and it is unclear whether it is billed.
       if (result.status >= 400 && result.status < 500 && result.status !== 408 && result.status !== 429) return { status: "failed", errorCategory: `fal_result_${result.status}`, billed: true };
       throw httpFailure(correlationId, result.status);
@@ -136,6 +174,7 @@ const operations: AsyncOperations<VideoInput, { videoUrl: string }> = {
     // 200: removed from the queue before running. 202 may still complete; 400 already did.
     if (response.status === 200) return { billed: false };
     if ([202, 400, 404].includes(response.status)) return { billed: true };
+    logRefusal(response, { phase: "cancel", model, correlationId });
     throw httpFailure(correlationId, response.status);
   },
 

@@ -10,6 +10,7 @@ vi.mock("@/server/workspace-context", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@trigger.dev/sdk", () => ({ tasks: { trigger: vi.fn(async () => ({ id: "run_test" })) }, runs: { cancel: vi.fn() }, idempotencyKeys: { create: vi.fn(async (key: string) => key) } }));
 
+import { tasks } from "@trigger.dev/sdk";
 import { GET } from "@/app/api/video-jobs/route";
 import { cancelVideoAction, generateVideoAction } from "@/features/video-generation/actions";
 import { falAdapter, requestPath } from "@/server/ai/providers/fal";
@@ -27,7 +28,7 @@ const OUTPUT_URL = "https://v3b.fal.media/files/out.mp4";
 const MP4 = Uint8Array.from([0, 0, 0, 24, ...Buffer.from("ftypisom"), 1, 2, 3, 4]);
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
 
-type Reply = { status?: number; body?: unknown; bytes?: Uint8Array };
+type Reply = { status?: number; headers?: Record<string, string>; body?: unknown; bytes?: Uint8Array };
 type Call = { method: string; url: string; headers: Record<string, string>; body?: unknown };
 
 /** fal and the bucket, both faked: no test reaches the network. */
@@ -58,7 +59,7 @@ function fakeNetwork() {
     else reply = fal.submit;
     const status = reply.status ?? 200;
     if (status === 204) return new Response(null, { status });
-    return new Response(reply.bytes ? (reply.bytes as BodyInit) : JSON.stringify(reply.body ?? {}), { status });
+    return new Response(reply.bytes ? (reply.bytes as BodyInit) : JSON.stringify(reply.body ?? {}), { status, headers: reply.headers });
   }));
   const to = (host: string) => calls.filter((call) => new URL(call.url).hostname === host);
   return { fal, calls, objects, to };
@@ -344,6 +345,32 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("fal video generation", () => {
     expect(state.status).toBe("success");
     expect(await listVideoJobs(session.workspaceId)).toHaveLength(1);
     expect(await listVideoJobs(other)).toHaveLength(0);
+  });
+
+  const submitForm = async () => {
+    const form = new FormData();
+    for (const [name, value] of Object.entries(settings())) form.set(name, String(value));
+    return generateVideoAction({ status: "idle", message: "" }, form);
+  };
+
+  it("does not say a video started when the runner refused the job", async () => {
+    session.workspaceId = await createWorkspace();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(tasks.trigger).mockRejectedValueOnce(Object.assign(new Error("Invalid API key tr_secret"), { status: 401 }));
+    const refused = await submitForm();
+    expect(refused.message).toContain("has not been sent");
+    const [job] = await listVideoJobs(session.workspaceId);
+    expect(job.status).toBe("not_sent");
+    const line = logged.mock.calls.map(([text]) => String(text)).find((text) => text.includes("ai_job_dispatch_failed"))!;
+    expect(JSON.parse(line)).toMatchObject({ jobId: job.id, errorStatus: 401 });
+    expect(line).not.toContain("tr_secret");
+    // It can still be canceled, which releases the money.
+    expect(await cancelVideoAction(job.id)).toEqual({ ok: true });
+    expect((await listVideoJobs(session.workspaceId))[0].status).toBe("canceled");
+    expect((await ledger(session.workspaceId)).reduce((sum, entry) => sum + (entry.costMicros ?? 0), 0)).toBe(0);
+
+    expect((await submitForm()).message).toContain("Video generation started");
+    expect((await listVideoJobs(session.workspaceId))[0].status).toBe("queued");
   });
 
   it("uses only the first two path segments for queue requests", () => {

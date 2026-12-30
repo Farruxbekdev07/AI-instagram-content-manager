@@ -31,9 +31,11 @@ export async function generateVideoAction(_previous: FormActionState, formData: 
       if (file.size > MAX_INPUT_IMAGE_BYTES) return { status: "error", message: "Use a PNG, JPEG or WebP image of up to 2 MB." };
       image = new Uint8Array(await file.arrayBuffer());
     }
-    const { repeated } = await startVideoGeneration({ ...parsed.data, workspaceId: workspace.id, correlationId, image });
+    const result = await startVideoGeneration({ ...parsed.data, workspaceId: workspace.id, correlationId, image });
     revalidatePath("/videos/generate");
-    return { status: "success", message: repeated ? "This request was already submitted." : "Video generation started. It usually takes a few minutes." };
+    if (result.repeated) return { status: "success", message: "This request was already submitted." };
+    if (!result.dispatched) return { status: "success", message: "Your request is saved but has not been sent for generation yet. If it does not start within a few minutes, cancel it below and try again." };
+    return { status: "success", message: "Video generation started. It usually takes a few minutes." };
   } catch (error) {
     if (error instanceof VideoRequestError || error instanceof JobError) return { status: "error", message: error.message };
     if (error instanceof AiBudgetError) return { status: "error", message: error.reason === "workspace_exhausted" ? "Your workspace reached its AI spending limit. Try again later. Nothing was charged." : "Video generation is temporarily unavailable. You were not charged." };

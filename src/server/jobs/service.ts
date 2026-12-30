@@ -39,8 +39,8 @@ export class JobError extends Error {
 export type JobDeps = { adapters?: Record<string, ProviderAdapter>; catalog?: readonly ModelDefinition[]; queue?: JobQueue };
 
 /** What callers may see: no operation IDs, leases or billing internals. */
-export const jobView = ({ id, kind, provider, model, status, output, errorCategory, correlationId, createdAt, finishedAt }: Job) =>
-  ({ id, kind, provider, model, status, output, errorCategory, correlationId, createdAt, finishedAt });
+export const jobView = ({ id, kind, provider, model, status, output, errorCategory, correlationId, createdAt, finishedAt, triggerRunId }: Job) =>
+  ({ id, kind, provider, model, status, output, errorCategory, correlationId, createdAt, finishedAt, dispatched: triggerRunId !== null });
 export type JobView = ReturnType<typeof jobView>;
 
 /** Holds the job's worst-case cost. Repeating it changes nothing. */

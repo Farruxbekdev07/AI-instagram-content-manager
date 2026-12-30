@@ -85,7 +85,7 @@ describe("prompts and evaluation", () => {
   });
 
   it("versions prompts apart from output schemas", () => {
-    for (const prompt of Object.values(PROMPTS)) expect([prompt.version, prompt.outputSchemaVersion]).toEqual([expect.stringMatching(/-v\d+$/), "m2-v1"]);
+    for (const prompt of Object.values(PROMPTS)) expect([prompt.version, prompt.outputSchemaVersion]).toEqual([expect.stringMatching(/-v\d+$/), expect.stringMatching(/^(m2|story)-v1$/)]);
   });
 
   it("reports only scores an evaluator actually produced", async () => {

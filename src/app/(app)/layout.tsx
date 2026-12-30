@@ -7,6 +7,7 @@ const navigation = [
   { href: "/profile", label: "Creator profile" },
   { href: "/ideas", label: "Ideas" },
   { href: "/drafts", label: "Drafts" },
+  { href: "/stories", label: "Story studio" },
   { href: "/history", label: "Generation history" },
   { href: "/videos", label: "Video library" },
   { href: "/videos/generate", label: "Video generation" },

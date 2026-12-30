@@ -51,3 +51,34 @@ export const contentSchema = z.object({
   callToAction: z.string().trim().min(2).max(500),
   hashtags: hashtagsSchema,
 });
+
+export const MAX_CHARACTERS = 6;
+export const MAX_SCENES = 12;
+
+const list = <T extends z.ZodType>(item: T, max: number) => z.preprocess(
+  (value) => (Array.isArray(value) ? value.slice(0, max) : value),
+  z.array(item),
+);
+const optionalText = (max: number) => z.preprocess(
+  (value) => (typeof value === "string" ? value.trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, "") : ""),
+  z.string().max(max),
+);
+
+export const storySeriesSchema = z.object({
+  title: text(2, 140),
+  logline: text(5, 500),
+  characters: list(z.object({ name: text(1, 60), role: optionalText(200), appearance: text(10, 400) }), MAX_CHARACTERS).refine((items) => items.length >= 1, "Too few items."),
+  episodes: list(z.object({ title: text(2, 140), summary: text(10, 800) }), 10).refine((items) => items.length >= 1, "Too few items."),
+});
+
+export const storyEpisodeSchema = z.object({
+  scenes: list(z.object({
+    narration: text(2, 600),
+    onScreenText: optionalText(120),
+    visual: text(10, 600),
+    durationSeconds: z.coerce.number().transform((value) => Math.min(15, Math.max(2, Math.round(value)))),
+    characterNames: z.preprocess((value) => (Array.isArray(value) ? value.filter((item) => typeof item === "string").slice(0, MAX_CHARACTERS) : []), z.array(z.string())),
+  }), MAX_SCENES).refine((items) => items.length >= 3, "Too few scenes."),
+  caption: text(2, 1500),
+  hashtags: hashtagsSchema,
+});

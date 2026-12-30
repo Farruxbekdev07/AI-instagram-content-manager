@@ -195,3 +195,45 @@ export async function generateContent(input: {
   const text = [`HOOK\n${output.hook}`, output.body, `CALL TO ACTION\n${output.callToAction}`, output.hashtags.length ? `HASHTAGS\n${output.hashtags.join(" ")}` : ""].filter(Boolean).join("\n\n");
   return { text, runId };
 }
+
+export async function generateStorySeries(input: {
+  workspaceId: string;
+  sourceType: string;
+  sourceText: string;
+  visualStyle: string;
+  episodeCount: number;
+  language: Language;
+  correlationId: string;
+  requestKey: string;
+}) {
+  const prompt = PROMPTS.storySeries;
+  const { output, runId } = await runGeneration({
+    ...input,
+    taskType: "story_series",
+    prompt,
+    userPrompt: prompt.build({ episodeCount: input.episodeCount, language: input.language, context: { sourceType: input.sourceType, source: input.sourceText, visualStyle: input.visualStyle } }),
+    maxOutputTokens: prompt.maxOutputTokens(),
+    toOutput: (data) => ({ ...data, episodes: data.episodes.slice(0, input.episodeCount) }),
+  });
+  return { ...output, runId };
+}
+
+export async function generateStoryEpisode(input: {
+  workspaceId: string;
+  language: Language;
+  /** Only story material: no IDs or timestamps. */
+  context: Record<string, unknown>;
+  correlationId: string;
+  requestKey: string;
+}) {
+  const prompt = PROMPTS.storyEpisode;
+  const { output, runId } = await runGeneration({
+    ...input,
+    taskType: "story_episode",
+    prompt,
+    userPrompt: prompt.build({ language: input.language, context: input.context }),
+    maxOutputTokens: prompt.maxOutputTokens(),
+    toOutput: (data) => data,
+  });
+  return { ...output, runId };
+}

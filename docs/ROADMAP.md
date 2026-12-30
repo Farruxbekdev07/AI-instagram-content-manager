@@ -9,7 +9,10 @@ Priorities for the AI Instagram Video Studio MVP, in order.
 - [ ] Verify idea generation and uploads with the real staging services
 
 ## M1 — Script and Storyboard Studio
-- [ ] Idea → Script → Storyboard, editable and saved per workspace
+- [x] Story studio: episodic series from a tale, legend, literary work or own idea; character bible; editable storyboard per episode; scene video prompts; script and subtitle export
+- [ ] Verify story generation with a real Gemini key in staging (needs migration `0006`)
+- [ ] Generate scene clips from the storyboard and join them into one Reel
+- [ ] Voice-over and music
 
 ## M2 — Video generation
 - [x] First real provider behind the job foundation, output copied to private storage (fal.ai; tested against mocks)

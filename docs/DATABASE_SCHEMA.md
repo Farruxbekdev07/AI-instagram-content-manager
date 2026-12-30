@@ -31,6 +31,8 @@ Use UUID primary keys, UTC timestamps, and workspace ownership. The M1 source of
 
 `drizzle/0005_generation_jobs.sql` adds **generation_jobs** (one long-running generation: status, input, output, error category, provider operation, lease and billing decision). It belongs to a workspace and is deleted with it; the ledger rows remain. Nothing in the synchronous flows reads it.
 
+`drizzle/0006_story_studio.sql` adds **story_series** (source, language, visual style, character list) and **story_episodes** (number, summary, scenes, caption, hashtags). Both belong to a workspace; a composite foreign key ties an episode to a series of the same workspace. The migration only adds tables and must be applied before Story studio can be used.
+
 The ledger tables have no foreign keys, so records survive an account purge. The migration only adds tables. Until it is applied the app runs without account deletion and write limits, and a configured AI budget blocks generation.
 
 Wallet, payment, catalog, provider, and job tables do not exist yet.

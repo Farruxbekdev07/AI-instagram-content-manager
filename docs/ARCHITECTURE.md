@@ -52,6 +52,10 @@ M1 does not call AI or Meta, upload files, or run background jobs. `generation_r
 - A video's title, caption and hashtags are stored in `video_assets.metadata.post`.
 - Video duration and dimensions are not recorded. Transcoding, media probing, malware scanning and video editing are future work.
 
+## Story studio
+
+`src/features/stories` and `src/server/story-repository.ts`. Two text tasks (`story_series`, `story_episode`) go through the same quota, budget and idempotency path as other generation. Scene video prompts are not stored: they are composed from the series style, the appearance of the characters in the scene and the scene description, so editing a character updates every episode. It needs no video provider.
+
 ## Video deletion and cleanup
 `DELETE /api/videos/:assetId` first marks the row (scoped to the workspace), which blocks completion and download, then removes the object. A signed upload URL lasts five minutes and an upload started just before expiry can finish later, so a row younger than one hour is kept and still counts against the quota. Cleanup removes the object again and then the row. Failed object deletions are retried the same way. With bucket versioning enabled a delete only adds a marker, so versioning must be off or paired with a lifecycle rule.
 

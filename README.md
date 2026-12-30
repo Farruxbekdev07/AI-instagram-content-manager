@@ -5,9 +5,10 @@
 ## Available today
 - Creator profile, saved ideas, drafts with revision history
 - Gemini-backed idea and content generation
+- Story studio: animated episodic Reel series with consistent characters and visual style, editable storyboards, video prompts, script and `.srt` export (Uzbek, Russian, English content)
 - Private video library (upload, preview, caption and hashtags, download, delete)
 
-Planned and **not implemented**: storyboard studio, video generation and editing, Instagram connection and publishing, Copilot and AutoPilot, analytics, payments. See [docs/ROADMAP.md](docs/ROADMAP.md).
+Planned and **not implemented**: video editing and stitching, voice-over, Instagram connection and publishing, Copilot and AutoPilot, analytics, payments. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Run locally
 Requirements: Node.js 20.9+ and npm.

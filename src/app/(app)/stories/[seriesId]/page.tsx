@@ -1,0 +1,33 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { z } from "zod";
+import { deleteSeriesAction } from "@/features/stories/actions";
+import { DeleteSeriesButton } from "@/features/stories/delete-series-button";
+import { GenerateEpisodeButton } from "@/features/stories/generate-episode-button";
+import { SeriesEditor } from "@/features/stories/series-editor";
+import { getSeries, listEpisodes } from "@/server/story-repository";
+import { resolveWorkspaceContext } from "@/server/workspace-context";
+
+export const maxDuration = 60;
+
+export default async function SeriesPage({ params }: { params: Promise<{ seriesId: string }> }) {
+  const { workspace } = await resolveWorkspaceContext();
+  const id = z.string().uuid().safeParse((await params).seriesId);
+  const series = id.success ? await getSeries(workspace.id, id.data) : null;
+  if (!series) notFound();
+  const episodes = await listEpisodes(workspace.id, series.id);
+  return <div className="mx-auto max-w-3xl p-5 pt-20 md:p-10 md:pt-10">
+    <Link href="/stories" className="text-sm text-brand">← Story studio</Link>
+    <header className="mb-6 mt-5"><h1 className="break-words text-3xl font-semibold tracking-tight">{series.title}</h1><p className="mt-2 text-sm text-muted">{series.logline}</p></header>
+    <h2 className="mb-3 text-lg font-semibold">Episodes</h2>
+    <ol className="grid gap-4">{episodes.map((episode) => <li key={episode.id} className="rounded-2xl border border-line bg-white p-5 shadow-panel">
+      <h3 className="break-words font-semibold">{episode.number}. {episode.title}</h3>
+      <p className="mt-2 text-sm text-muted">{episode.summary}</p>
+      <div className="mt-4">{episode.scenes.length > 0
+        ? <Link href={`/stories/${series.id}/${episode.id}`} className="text-sm font-semibold text-brand">Open storyboard ({episode.scenes.length} scenes)</Link>
+        : <GenerateEpisodeButton episodeId={episode.id} />}</div>
+    </li>)}</ol>
+    <div className="mt-8"><SeriesEditor seriesId={series.id} title={series.title} visualStyle={series.visualStyle} characters={series.characters} /></div>
+    <form action={deleteSeriesAction} className="mt-8"><input type="hidden" name="id" value={series.id} /><DeleteSeriesButton /></form>
+  </div>;
+}

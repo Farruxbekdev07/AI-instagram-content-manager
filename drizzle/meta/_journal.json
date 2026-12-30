@@ -43,6 +43,13 @@
       "when": 1798441923258,
       "tag": "0005_generation_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798622751406,
+      "tag": "0006_story_studio",
+      "breakpoints": true
     }
   ]
 }

@@ -25,6 +25,9 @@ export const videoAssetStatus = pgEnum("video_asset_status", ["pending", "upload
 export type CreatorGoals = string[];
 export type CreatorAudience = { description: string; painPoints: string[] };
 export type DraftBody = { text: string };
+/** `appearance` is in English: it is pasted into image and video prompts. */
+export type StoryCharacter = { id: string; name: string; role: string; appearance: string };
+export type StoryScene = { narration: string; onScreenText: string; visual: string; durationSeconds: number; characterIds: string[] };
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () =>
@@ -268,6 +271,58 @@ export const draftRevisions = pgTable(
   ],
 );
 
+/** A story told as a series of Reels: the premise, the cast and the look they share. */
+export const storySeries = pgTable(
+  "story_series",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    title: text("title").notNull(),
+    logline: text("logline").notNull().default(""),
+    sourceType: text("source_type").notNull(),
+    /** What the user supplied: an idea, or the tale to retell. */
+    sourceText: text("source_text").notNull(),
+    language: text("language").notNull(),
+    visualStyle: text("visual_style").notNull(),
+    characters: jsonb("characters").$type<StoryCharacter[]>().notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("story_series_workspace_id_uq").on(table.workspaceId, table.id),
+    index("story_series_workspace_created_idx").on(table.workspaceId, table.createdAt),
+    foreignKey({ columns: [table.workspaceId], foreignColumns: [workspaces.id], name: "story_series_workspace_fk" }).onDelete("cascade"),
+  ],
+);
+
+export const storyEpisodes = pgTable(
+  "story_episodes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    seriesId: uuid("series_id").notNull(),
+    number: integer("number").notNull(),
+    title: text("title").notNull(),
+    summary: text("summary").notNull(),
+    /** Empty until the storyboard is generated. */
+    scenes: jsonb("scenes").$type<StoryScene[]>().notNull().default(sql`'[]'::jsonb`),
+    caption: text("caption").notNull().default(""),
+    hashtags: jsonb("hashtags").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("story_episodes_series_number_uq").on(table.workspaceId, table.seriesId, table.number),
+    foreignKey({ columns: [table.workspaceId], foreignColumns: [workspaces.id], name: "story_episodes_workspace_fk" }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.workspaceId, table.seriesId],
+      foreignColumns: [storySeries.workspaceId, storySeries.id],
+      name: "story_episodes_series_tenant_fk",
+    }).onDelete("cascade"),
+    check("story_episodes_number_positive", sql`${table.number} > 0`),
+  ],
+);
+
 /**
  * The three tables below deliberately have no foreign keys: they must survive the
  * deletion of a workspace (cost and audit records) and hold no names or content.
@@ -382,6 +437,8 @@ export const rateLimitCounters = pgTable(
 );
 
 export type User = typeof users.$inferSelect;
+export type StorySeries = typeof storySeries.$inferSelect;
+export type StoryEpisode = typeof storyEpisodes.$inferSelect;
 export type Workspace = typeof workspaces.$inferSelect;
 export type CreatorProfile = typeof creatorProfiles.$inferSelect;
 export type ContentIdea = typeof contentIdeas.$inferSelect;

@@ -21,6 +21,7 @@ export function contentSecurityPolicy(env: Record<string, string | undefined> = 
     reportOnly: env.CSP_ENFORCE !== "true",
     directives: {
       "connect-src": storage,
+      "img-src": ["'self'", "blob:", "data:", "https://img.clerk.com", ...storage],
       "media-src": ["'self'", "blob:", ...storage],
       "frame-ancestors": ["'none'"],
       "base-uri": ["'self'"],

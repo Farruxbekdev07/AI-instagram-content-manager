@@ -3,8 +3,12 @@
 import { useState, useTransition } from "react";
 import type { FormActionState } from "@/features/forms/action-state";
 import type { StoryCharacter, StoryScene } from "@/server/db/schema";
+import type { ReelView } from "@/server/reels/service";
 import { saveEpisodeAction } from "./actions";
+import type { SceneMedia } from "./media-types";
 import { field } from "./new-series-form";
+import { ReelPanel } from "./reel-panel";
+import { SceneFile } from "./scene-files";
 import { composeScenePrompt, totalSeconds } from "./story-format";
 
 const MAX_SCENES = 12;
@@ -12,9 +16,11 @@ const MAX_SCENES = 12;
 type Props = {
   series: { visualStyle: string; characters: StoryCharacter[] };
   episode: { id: string; title: string; summary: string; scenes: StoryScene[]; caption: string; hashtags: string[] };
+  /** Absent when this server cannot assemble Reels. */
+  reel?: { media: SceneMedia[]; reels: ReelView[] };
 };
 
-export function EpisodeEditor({ series, episode }: Props) {
+export function EpisodeEditor({ series, episode, reel }: Props) {
   const [title, setTitle] = useState(episode.title);
   const [summary, setSummary] = useState(episode.summary);
   // A stable key per row, so removing one does not move text into another.
@@ -23,12 +29,26 @@ export function EpisodeEditor({ series, episode }: Props) {
   const [hashtags, setHashtags] = useState(episode.hashtags.join(" "));
   const [dirty, setDirty] = useState(false);
   const [savedScenes, setSavedScenes] = useState(episode.scenes.length);
+  const [media, setMedia] = useState(() => new Map((reel?.media ?? []).map((item) => [item.id, item])));
+  const [uploads, setUploads] = useState(0);
   const [copied, setCopied] = useState<number | null>(null);
   const [state, setState] = useState<FormActionState>({ status: "idle" });
   const [pending, start] = useTransition();
 
   const edited = <T,>(set: (value: T) => void) => (value: T) => { set(value); setDirty(true); setState({ status: "idle" }); };
-  const changeScene = (key: number, values: Partial<StoryScene>) => edited(setScenes)(scenes.map((scene) => (scene.key === key ? { ...scene, ...values } : scene)));
+  // From the current scenes, not this render's: an upload can finish long after it began.
+  const changeScene = (key: number, values: Partial<StoryScene>) => {
+    setScenes((current) => current.map((scene) => (scene.key === key ? { ...scene, ...values } : scene)));
+    setDirty(true);
+    setState({ status: "idle" });
+  };
+  const attach = (key: number, slot: "visualId" | "audioId") => (file: SceneMedia | undefined) => {
+    if (file) setMedia((current) => new Map(current).set(file.id, file));
+    changeScene(key, { [slot]: file?.id });
+  };
+  const countUpload = (busy: boolean) => setUploads((current) => current + (busy ? 1 : -1));
+  const missing = scenes.findIndex((scene) => !scene.visualId);
+  const blocked = uploads > 0 ? "Wait for the uploads to finish." : dirty ? "Save the episode first." : scenes.length === 0 ? "Add scenes first." : missing >= 0 ? `Add a picture or clip to scene ${missing + 1}.` : null;
   const addScene = () => edited(setScenes)([...scenes, { key: Math.max(-1, ...scenes.map((scene) => scene.key)) + 1, narration: "", onScreenText: "", visual: "", durationSeconds: 5, characterIds: [] }]);
 
   const save = () => start(async () => {
@@ -36,7 +56,7 @@ export function EpisodeEditor({ series, episode }: Props) {
       const result = await saveEpisodeAction({
         episodeId: episode.id, title, summary, caption,
         hashtags: hashtags.split(/\s+/).filter(Boolean),
-        scenes: scenes.map(({ narration, onScreenText, visual, durationSeconds, characterIds }) => ({ narration, onScreenText, visual, durationSeconds, characterIds })),
+        scenes: scenes.map(({ key: _key, ...scene }) => scene),
       });
       setState(result);
       if (result.status === "success") {
@@ -75,6 +95,10 @@ export function EpisodeEditor({ series, episode }: Props) {
       <label className="text-sm font-medium">On-screen text<input className={field} value={scene.onScreenText} maxLength={120} onChange={(event) => changeScene(scene.key, { onScreenText: event.target.value })} /></label>
       <label className="text-sm font-medium">Visual (English)<textarea className={`${field} min-h-20`} value={scene.visual} maxLength={600} onChange={(event) => changeScene(scene.key, { visual: event.target.value })} /></label>
       <fieldset className="flex flex-wrap gap-3 text-sm"><legend className="mb-1 font-medium">In this scene</legend>{series.characters.map((character) => <label key={character.id} className="flex items-center gap-1.5"><input type="checkbox" checked={scene.characterIds.includes(character.id)} onChange={(event) => changeScene(scene.key, { characterIds: event.target.checked ? [...scene.characterIds, character.id] : scene.characterIds.filter((id) => id !== character.id) })} />{character.name}</label>)}</fieldset>
+      {reel && <div className="grid gap-3 sm:grid-cols-2">
+        <SceneFile episodeId={episode.id} kind="visual" label="Picture or clip" media={scene.visualId ? media.get(scene.visualId) : undefined} onChange={attach(scene.key, "visualId")} onBusy={countUpload} />
+        <SceneFile episodeId={episode.id} kind="audio" label="Voice-over (optional)" media={scene.audioId ? media.get(scene.audioId) : undefined} onChange={attach(scene.key, "audioId")} onBusy={countUpload} />
+      </div>}
       <details className="rounded-xl bg-canvas p-3 text-sm">
         <summary className="cursor-pointer font-medium">Video prompt for this scene</summary>
         <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5">{composeScenePrompt(series, scene)}</p>
@@ -87,7 +111,7 @@ export function EpisodeEditor({ series, episode }: Props) {
       <label className="text-sm font-medium">Hashtags<input className={field} value={hashtags} onChange={(event) => edited(setHashtags)(event.target.value)} /></label>
     </section>
     <div className="flex flex-wrap items-center gap-4">
-      <button type="button" onClick={save} disabled={pending} className="rounded-xl bg-ink px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60">{pending ? "Saving…" : "Save episode"}</button>
+      <button type="button" onClick={save} disabled={pending || uploads > 0} className="rounded-xl bg-ink px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60">{pending ? "Saving…" : "Save episode"}</button>
       {dirty ? <span className="text-sm text-muted">Unsaved changes. Downloads use the last saved version.</span>
         : savedScenes > 0 && <>
           <a className="text-sm font-semibold text-brand" href={`/api/stories/${episode.id}/export?format=txt`}>Download script</a>
@@ -95,5 +119,7 @@ export function EpisodeEditor({ series, episode }: Props) {
         </>}
       {state.message && <span role="status" className={`text-sm ${state.status === "error" ? "text-red-600" : "text-emerald-700"}`}>{state.message}</span>}
     </div>
+    {reel ? <ReelPanel episodeId={episode.id} blocked={blocked} initialReels={reel.reels} />
+      : <p className="text-sm text-muted">Joining the scenes into a finished Reel is not set up on this server yet.</p>}
   </div>;
 }

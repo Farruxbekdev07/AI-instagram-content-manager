@@ -2,6 +2,8 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { logger } from "@/server/logger";
 import { cleanupExpiredVideoUploads } from "@/server/video-cleanup";
+import { isMissingTable } from "@/server/db/errors";
+import { cleanupStoryMedia } from "@/server/story-media";
 import { purgeDueAccounts } from "@/server/account-purge";
 import { pruneRateLimits } from "@/server/rate-limit";
 
@@ -43,8 +45,13 @@ async function handle(request: Request) {
   const accounts = await run("account_purge_job_failed", () => purgeDueAccounts());
   await run("rate_limit_prune_failed", () => pruneRateLimits());
   const videos = await run("video_cleanup_failed", () => cleanupExpiredVideoUploads());
-  if (!videos || !accounts) return NextResponse.json({ error: "Cleanup job failed; retry it later." }, { status: 500 });
-  logger.info("cleanup_finished", { ...videos, accountsDue: accounts.due, accountsPurged: accounts.purged, accountsPending: accounts.pending, accountsFailed: accounts.failed });
+  const media = await run("story_media_cleanup_failed", () => cleanupStoryMedia().catch((error: unknown) => {
+    // Deployed before its migration: nothing to clean yet.
+    if (isMissingTable(error)) return { deleted: 0, failed: 0 };
+    throw error;
+  }));
+  if (!videos || !accounts || !media) return NextResponse.json({ error: "Cleanup job failed; retry it later." }, { status: 500 });
+  logger.info("cleanup_finished", { ...videos, accountsDue: accounts.due, accountsPurged: accounts.purged, accountsPending: accounts.pending, accountsFailed: accounts.failed, storyMediaDeleted: media.deleted, storyMediaFailed: media.failed });
   return NextResponse.json({ ...videos, accounts }, { headers: { "Cache-Control": "no-store" } });
 }
 

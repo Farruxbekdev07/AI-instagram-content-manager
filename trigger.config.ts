@@ -1,3 +1,4 @@
+import { aptGet, ffmpeg } from "@trigger.dev/build/extensions/core";
 import { defineConfig } from "@trigger.dev/sdk";
 
 export default defineConfig({
@@ -9,5 +10,7 @@ export default defineConfig({
   build: {
     // Server modules import "server-only", which resolves to nothing under this condition.
     conditions: ["react-server"],
+    // For trigger/reel-render.ts; the font covers Uzbek, Russian and English.
+    extensions: [ffmpeg(), aptGet({ packages: ["fonts-noto-core"] })],
   },
 });

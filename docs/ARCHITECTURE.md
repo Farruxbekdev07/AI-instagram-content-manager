@@ -56,6 +56,10 @@ M1 does not call AI or Meta, upload files, or run background jobs. `generation_r
 
 `src/features/stories` and `src/server/story-repository.ts`. Two text tasks (`story_series`, `story_episode`) go through the same quota, budget and idempotency path as other generation. Scene video prompts are not stored: they are composed from the series style, the appearance of the characters in the scene and the scene description, so editing a character updates every episode. It needs no video provider.
 
+**Reel assembly.** The user attaches a picture or clip and an optional voice-over to each scene (`src/server/story-media.ts`: presigned upload to private storage, then a size and signature check). `src/server/reels/service.ts` records a `reel_renders` row with a snapshot of the storyboard and dispatches the Trigger.dev task `reel-render`, which runs FFmpeg (`src/server/reels/compose.ts`): one 1080x1920, 30 fps segment per scene with burnt-in subtitles, then a join without re-encoding the picture. The result is stored as an ordinary private video whose ID is the render's ID. A scene lasts as long as planned or as its voice-over, whichever is longer; a Reel is at most 180 seconds. No AI provider is involved, so AI budgets do not apply; `REEL_DAILY_LIMIT` and one active Reel per workspace bound the worker cost. FFmpeg and the Noto Sans font are added to the worker image in `trigger.config.ts`.
+
+Scene files no scene uses are deleted after two days by the cleanup cron, as are abandoned uploads and files of deleted series.
+
 ## Video deletion and cleanup
 `DELETE /api/videos/:assetId` first marks the row (scoped to the workspace), which blocks completion and download, then removes the object. A signed upload URL lasts five minutes and an upload started just before expiry can finish later, so a row younger than one hour is kept and still counts against the quota. Cleanup removes the object again and then the row. Failed object deletions are retried the same way. With bucket versioning enabled a delete only adds a marker, so versioning must be off or paired with a lifecycle rule.
 

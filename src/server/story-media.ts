@@ -1,0 +1,124 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { MEDIA_TYPES, type MediaType, type SceneMedia } from "@/features/stories/media-types";
+import { getDb } from "./db/client";
+import { storyMedia, type StoryScene } from "./db/schema";
+import { logger } from "./logger";
+import { getEpisode } from "./story-repository";
+import { matchesVideoSignature } from "./video-format";
+import { imageType } from "./video-inputs";
+import { createPresignedObjectUrl, getObjectStorageConfig } from "./video-storage";
+
+export const STORY_MEDIA_LIMIT_BYTES = 1024 ** 3;
+const SIGNATURE_BYTES = 12;
+
+const inWorkspace = (workspaceId: string, mediaId: string) => and(eq(storyMedia.workspaceId, workspaceId), eq(storyMedia.id, mediaId));
+
+/** Whether the file's first bytes are what its declared type promises. */
+export function matchesMediaSignature(bytes: Uint8Array, type: MediaType): boolean {
+  const text = (start: number, end: number) => String.fromCharCode(...bytes.subarray(start, end));
+  switch (type) {
+    case "image/jpeg": case "image/png": case "image/webp": return imageType(bytes)?.contentType === type;
+    case "video/mp4": case "video/quicktime": case "video/webm": return matchesVideoSignature(bytes, type);
+    case "audio/mpeg": return text(0, 3) === "ID3" || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0);
+    case "audio/mp4": return text(4, 8) === "ftyp";
+    case "audio/wav": return text(0, 4) === "RIFF" && text(8, 12) === "WAVE";
+    case "audio/ogg": return text(0, 4) === "OggS";
+  }
+}
+
+/** Reserves space and signs an upload the browser sends straight to storage. */
+export async function prepareStoryMedia({ workspaceId, episodeId, type, sizeBytes }: { workspaceId: string; episodeId: string; type: MediaType; sizeBytes: number }): Promise<{ mediaId: string; uploadUrl: string } | "not_found" | "full"> {
+  if (!(await getEpisode(workspaceId, episodeId))) return "not_found";
+  const { kind, extension } = MEDIA_TYPES[type];
+  const id = randomUUID();
+  const storageKey = `workspaces/${workspaceId}/story-media/${id}.${extension}`;
+  // Signed first, so a storage problem leaves no row behind.
+  const uploadUrl = createPresignedObjectUrl(getObjectStorageConfig(), { key: storageKey, method: "PUT", contentType: type, contentLength: sizeBytes, ifNoneMatch: true, expiresSeconds: 300 });
+  const reserve = () => getDb().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`story-media:${workspaceId}`}, 0))`);
+    const [stored] = await tx.select({ bytes: sql<string>`coalesce(sum(${storyMedia.sizeBytes}), 0)` }).from(storyMedia).where(eq(storyMedia.workspaceId, workspaceId));
+    if (Number(stored.bytes) + sizeBytes > STORY_MEDIA_LIMIT_BYTES) return false;
+    await tx.insert(storyMedia).values({ id, workspaceId, episodeId, kind, storageKey, contentType: type, sizeBytes });
+    return true;
+  });
+  if (await reserve()) return { mediaId: id, uploadUrl };
+  // Replaced files may be holding space.
+  const { deleted } = await cleanupStoryMedia({ workspaceId });
+  return deleted && (await reserve()) ? { mediaId: id, uploadUrl } : "full";
+}
+
+/** Checks what really arrived in storage before a scene may use it. */
+export async function completeStoryMedia(workspaceId: string, mediaId: string): Promise<SceneMedia | null> {
+  const [media] = await getDb().select().from(storyMedia).where(and(inWorkspace(workspaceId, mediaId), eq(storyMedia.status, "pending"))).limit(1);
+  if (!media) return null;
+  const url = createPresignedObjectUrl(getObjectStorageConfig(), { key: media.storageKey, method: "GET", expiresSeconds: 60 });
+  const response = await fetch(url, { headers: { Range: `bytes=0-${SIGNATURE_BYTES - 1}` }, cache: "no-store", signal: AbortSignal.timeout(10_000) });
+  const size = Number(response.headers.get("content-range")?.split("/")[1]);
+  if (response.status !== 206 || size !== media.sizeBytes) {
+    await response.body?.cancel().catch(() => undefined);
+    logger.warn("story_media_rejected", { mediaId, httpStatus: response.status });
+    return null;
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (!matchesMediaSignature(bytes, media.contentType as MediaType)) return null;
+  const [stored] = await getDb().update(storyMedia).set({ status: "uploaded" }).where(and(inWorkspace(workspaceId, mediaId), eq(storyMedia.status, "pending"))).returning();
+  return stored ? { id: stored.id, kind: stored.kind, contentType: stored.contentType } : null;
+}
+
+export async function listEpisodeMedia(workspaceId: string, episodeId: string): Promise<SceneMedia[]> {
+  return getDb().select({ id: storyMedia.id, kind: storyMedia.kind, contentType: storyMedia.contentType }).from(storyMedia)
+    .where(and(eq(storyMedia.workspaceId, workspaceId), eq(storyMedia.episodeId, episodeId), eq(storyMedia.status, "uploaded")));
+}
+
+/** Every file the scenes point at is uploaded, of the right kind and part of this episode. */
+export async function ownsSceneMedia(workspaceId: string, episodeId: string, scenes: Pick<StoryScene, "visualId" | "audioId">[]): Promise<boolean> {
+  if (!scenes.some((scene) => scene.visualId || scene.audioId)) return true;
+  const kinds = new Map((await listEpisodeMedia(workspaceId, episodeId)).map((media) => [media.id, media.kind]));
+  return scenes.every((scene) => (!scene.visualId || kinds.get(scene.visualId) === "visual") && (!scene.audioId || kinds.get(scene.audioId) === "audio"));
+}
+
+export async function findUploadedMedia(workspaceId: string, mediaIds: string[]) {
+  return mediaIds.length ? getDb().select().from(storyMedia).where(and(eq(storyMedia.workspaceId, workspaceId), inArray(storyMedia.id, mediaIds), eq(storyMedia.status, "uploaded"))) : [];
+}
+
+export async function countStoryMedia(workspaceId: string) {
+  const [row] = await getDb().select({ total: count() }).from(storyMedia).where(eq(storyMedia.workspaceId, workspaceId));
+  return row.total;
+}
+
+/**
+ * Removes files nobody can reach: abandoned uploads, files of deleted episodes
+ * and, after two days, files no scene uses (an open editor may still attach
+ * one). `everything` is for account deletion.
+ */
+export async function cleanupStoryMedia({ workspaceId, everything = false, limit = 100 }: { workspaceId?: string; everything?: boolean; limit?: number } = {}) {
+  const storage = getObjectStorageConfig();
+  const unused = sql`(
+    ${storyMedia.createdAt} < now() - interval '1 hour' and (
+      ${storyMedia.status} in ('pending', 'removing') or ${storyMedia.episodeId} is null or (
+        ${storyMedia.createdAt} < now() - interval '2 days'
+        and not exists (select 1 from story_episodes e where e.id = ${storyMedia.episodeId} and (
+          e.scenes @> jsonb_build_array(jsonb_build_object('visualId', ${storyMedia.id}::text)) or e.scenes @> jsonb_build_array(jsonb_build_object('audioId', ${storyMedia.id}::text))))
+        and not exists (select 1 from reel_renders r where r.episode_id = ${storyMedia.episodeId} and r.status in ('queued', 'running'))
+      )
+    ))`;
+  const condition = and(workspaceId ? eq(storyMedia.workspaceId, workspaceId) : undefined, everything && workspaceId ? undefined : unused);
+  const candidates = getDb().select({ id: storyMedia.id }).from(storyMedia).where(condition).limit(limit);
+  // Marked first: from here on no scene can attach it.
+  const marked = await getDb().update(storyMedia).set({ status: "removing" }).where(and(condition, inArray(storyMedia.id, candidates))).returning({ id: storyMedia.id, storageKey: storyMedia.storageKey });
+  const summary = { deleted: 0, failed: 0 };
+  for (const media of marked) {
+    try {
+      const response = await fetch(createPresignedObjectUrl(storage, { key: media.storageKey, method: "DELETE", expiresSeconds: 60 }), { method: "DELETE", cache: "no-store", signal: AbortSignal.timeout(10_000) });
+      if (!response.ok && response.status !== 404) throw Object.assign(new Error("Storage refused the delete."), { status: response.status });
+      await getDb().delete(storyMedia).where(eq(storyMedia.id, media.id));
+      summary.deleted += 1;
+    } catch (error) {
+      summary.failed += 1;
+      logger.error("story_media_delete_failed", error, { mediaId: media.id });
+    }
+  }
+  return summary;
+}

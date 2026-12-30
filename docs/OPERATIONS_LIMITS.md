@@ -74,6 +74,7 @@ Integrated and tested against mocks; **no real fal.ai request has been made yet*
 | `FAL_VIDEO_DURATIONS`, `FAL_VIDEO_RESOLUTIONS`, `FAL_VIDEO_ASPECT_RATIOS` | web | Comma-separated values offered to users |
 | `AI_MODEL_PRICES` | web and worker | A `videoSecond` price in USD for each endpoint ID |
 | `AI_DAILY_JOB_LIMIT` | web | Videos per workspace per 24 hours (default 10) |
+| `REEL_DAILY_LIMIT` | web | Assembled Reels per workspace per 24 hours (default 20) |
 
 There are no default models or prices. The page also needs `TRIGGER_SECRET_KEY` and working video storage (`S3_*`, and `VIDEO_UPLOADS_ENABLED=true` in production); the worker needs `DATABASE_URL`, `S3_*` and the four budgets.
 

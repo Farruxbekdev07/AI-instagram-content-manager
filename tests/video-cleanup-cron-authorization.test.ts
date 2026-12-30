@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/server/account-purge", () => ({ purgeDueAccounts: async () => ({ due: 0, purged: 0, pending: 0, failed: 0 }) }));
 vi.mock("@/server/rate-limit", () => ({ pruneRateLimits: async () => undefined }));
+vi.mock("@/server/story-media", () => ({ cleanupStoryMedia: async () => ({ deleted: 0, failed: 0 }) }));
 vi.mock("@/server/video-repository", () => ({
   claimExpiredPendingVideoAsset: mocks.claimExpiredPendingVideoAsset,
   deleteCleanedVideoAsset: mocks.deleteCleanedVideoAsset,

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/server/account-purge", () => ({ purgeDueAccounts: async () => ({ due: 0, purged: 0, pending: 0, failed: 0 }) }));
 vi.mock("@/server/rate-limit", () => ({ pruneRateLimits: async () => undefined }));
+vi.mock("@/server/story-media", () => ({ cleanupStoryMedia: async () => ({ deleted: 0, failed: 0 }) }));
 vi.mock("@/server/db/client", () => ({ getDb: () => ({ execute: mocks.execute }) }));
 vi.mock("@/server/workspace-context", () => ({ resolveApiWorkspaceContext: mocks.resolveApiWorkspaceContext }));
 vi.mock("@/server/video-repository", () => ({ findVideoAsset: mocks.findVideoAsset }));

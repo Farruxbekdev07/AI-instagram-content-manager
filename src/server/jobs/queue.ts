@@ -21,3 +21,16 @@ export const triggerQueue: JobQueue = {
     await runs.cancel(runId);
   },
 };
+
+export type ReelQueue = Omit<JobQueue, "dispatch"> & { dispatch(render: { id: string; workspaceId: string }): Promise<string> };
+
+export const reelQueue: ReelQueue = {
+  isConfigured: triggerQueue.isConfigured,
+  cancel: triggerQueue.cancel,
+  async dispatch({ id, workspaceId }) {
+    const { idempotencyKeys, tasks } = await import("@trigger.dev/sdk");
+    const idempotencyKey = await idempotencyKeys.create(`reel:${id}`, { scope: "global" });
+    const handle = await tasks.trigger("reel-render", { renderId: id, workspaceId }, { idempotencyKey, tags: [`reel_${id}`] });
+    return handle.id;
+  },
+};

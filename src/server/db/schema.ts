@@ -27,7 +27,7 @@ export type CreatorAudience = { description: string; painPoints: string[] };
 export type DraftBody = { text: string };
 /** `appearance` is in English: it is pasted into image and video prompts. */
 export type StoryCharacter = { id: string; name: string; role: string; appearance: string };
-export type StoryScene = { narration: string; onScreenText: string; visual: string; durationSeconds: number; characterIds: string[] };
+export type StoryScene = { narration: string; onScreenText: string; visual: string; durationSeconds: number; characterIds: string[]; /** `story_media` rows of the same episode. */ visualId?: string; audioId?: string };
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () =>
@@ -436,6 +436,60 @@ export const rateLimitCounters = pgTable(
   (table) => [primaryKey({ columns: [table.key, table.windowStart], name: "rate_limit_counters_pk" })],
 );
 
+/** Pictures, clips and voice-overs attached to scenes. The row is the only record of its stored object. */
+export const storyMedia = pgTable(
+  "story_media",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    /** Null once the episode is deleted; cleanup then removes the object and the row. */
+    episodeId: uuid("episode_id").references(() => storyEpisodes.id, { onDelete: "set null" }),
+    kind: text("kind").$type<"visual" | "audio">().notNull(),
+    storageKey: text("storage_key").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    status: text("status").$type<"pending" | "uploaded" | "removing">().notNull().default("pending"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("story_media_storage_key_uq").on(table.storageKey),
+    index("story_media_workspace_idx").on(table.workspaceId),
+    index("story_media_episode_idx").on(table.episodeId),
+    check("story_media_size_positive", sql`${table.sizeBytes} > 0`),
+    check("story_media_status_valid", sql`${table.status} in ('pending', 'uploaded', 'removing')`),
+  ],
+);
+
+export type ReelInput = { subtitles: boolean; scenes: { narration: string; onScreenText: string; durationSeconds: number; visualId: string; audioId?: string }[] };
+
+/** One assembly of an episode into a video. The finished video is the `video_assets` row with the same ID. */
+export const reelRenders = pgTable(
+  "reel_renders",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    episodeId: uuid("episode_id").notNull().references(() => storyEpisodes.id, { onDelete: "cascade" }),
+    status: text("status").$type<"queued" | "running" | "succeeded" | "failed" | "canceled">().notNull().default("queued"),
+    /** The storyboard as it was when the user pressed the button. */
+    input: jsonb("input").$type<ReelInput>().notNull(),
+    errorCategory: text("error_category"),
+    triggerRunId: text("trigger_run_id"),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    // One at a time per workspace, enforced by the database.
+    uniqueIndex("reel_renders_active_workspace_uq").on(table.workspaceId).where(sql`${table.status} in ('queued', 'running')`),
+    index("reel_renders_workspace_created_idx").on(table.workspaceId, table.createdAt),
+    index("reel_renders_episode_created_idx").on(table.episodeId, table.createdAt),
+    check("reel_renders_status_valid", sql`${table.status} in ('queued', 'running', 'succeeded', 'failed', 'canceled')`),
+  ],
+);
+
+export type StoryMedia = typeof storyMedia.$inferSelect;
+export type ReelRender = typeof reelRenders.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type StorySeries = typeof storySeries.$inferSelect;
 export type StoryEpisode = typeof storyEpisodes.$inferSelect;

@@ -49,10 +49,10 @@ export async function fetchGeneratedVideo(url: string, correlationId: string): P
  * asset has the job's ID, so repeating this after a crash stores it once. The
  * pending row comes first: if the upload never finishes, cleanup removes both.
  */
-export async function storeGeneratedVideo({ workspaceId, jobId, model, bytes, correlationId }: { workspaceId: string; jobId: string; model: string; bytes: Uint8Array; correlationId: string }): Promise<{ assetId: string }> {
+export async function storeGeneratedVideo({ workspaceId, jobId, model, bytes, correlationId, fileName = `generated-${jobId.slice(0, 8)}.mp4`, source = "generation" }: { workspaceId: string; jobId: string; model: string; bytes: Uint8Array; correlationId: string; fileName?: string; source?: string }): Promise<{ assetId: string }> {
   const storageKey = `workspaces/${workspaceId}/videos/${jobId}.mp4`;
   await getDb().insert(videoAssets)
-    .values({ id: jobId, workspaceId, storageKey, originalFileName: `generated-${jobId.slice(0, 8)}.mp4`, contentType: "video/mp4", sizeBytes: bytes.byteLength, status: "pending", metadata: { source: "generation", model } })
+    .values({ id: jobId, workspaceId, storageKey, originalFileName: fileName, contentType: "video/mp4", sizeBytes: bytes.byteLength, status: "pending", metadata: { source, model } })
     .onConflictDoNothing({ target: videoAssets.id });
   const [asset] = await findVideoAsset(workspaceId, jobId);
   if (asset?.status === "uploaded") return { assetId: jobId };

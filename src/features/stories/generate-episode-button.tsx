@@ -13,7 +13,7 @@ export function GenerateEpisodeButton({ episodeId, regenerate = false }: { episo
   return <form
     action={formProps.action}
     onSubmit={(event) => {
-      if (regenerate && !window.confirm("Replace this storyboard, including your edits?")) return event.preventDefault();
+      if (regenerate && !window.confirm("Replace this storyboard, including your edits and attached files?")) return event.preventDefault();
       formProps.onSubmit(event);
     }}
   >

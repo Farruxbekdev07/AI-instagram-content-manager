@@ -50,6 +50,13 @@
       "when": 1798622751406,
       "tag": "0006_story_studio",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798625381535,
+      "tag": "0007_reel_assembly",
+      "breakpoints": true
     }
   ]
 }

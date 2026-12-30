@@ -12,6 +12,7 @@ import { AiBudgetError } from "@/server/ai/spending";
 import { isMissingTable } from "@/server/db/errors";
 import { logger } from "@/server/logger";
 import { consumeRateLimit, RATE_LIMITED_MESSAGE } from "@/server/rate-limit";
+import { ownsSceneMedia } from "@/server/story-media";
 import { countSeries, createSeries, deleteSeries, getEpisode, listEpisodes, MAX_SERIES_PER_WORKSPACE, updateEpisode, updateSeries } from "@/server/story-repository";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 import { SOURCE_TYPES, STORY_LANGUAGES, VISUAL_STYLES } from "./story-format";
@@ -130,6 +131,8 @@ const sceneSchema = z.object({
   visual: z.string().trim().min(3, "Every scene needs a visual description.").max(600),
   durationSeconds: z.number().int().min(2).max(15),
   characterIds: z.array(z.string().regex(/^c\d{1,2}$/)).max(MAX_CHARACTERS),
+  visualId: uuid.optional(),
+  audioId: uuid.optional(),
 });
 const episodeSchema = z.object({
   episodeId: uuid,
@@ -158,6 +161,8 @@ export async function saveEpisodeAction(input: z.input<typeof episodeSchema>): P
   const { workspace } = await resolveWorkspaceContext();
   if (!(await consumeRateLimit("storyWrites", workspace.id))) return error(RATE_LIMITED_MESSAGE);
   const { episodeId, ...values } = parsed.data;
+  // Also keeps another workspace's file IDs out of the storyboard.
+  if (!(await ownsSceneMedia(workspace.id, episodeId, values.scenes))) return error("A file attached to a scene is no longer available. Remove it and attach it again.");
   if (!(await updateEpisode(workspace.id, episodeId, values))) return error(NOT_FOUND);
   // So that going back to a page never shows, and re-saves, the old version.
   revalidatePath("/stories", "layout");

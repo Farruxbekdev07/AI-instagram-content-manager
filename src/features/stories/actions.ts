@@ -47,20 +47,29 @@ const newSeriesSchema = z.object({
   episodeCount: z.coerce.number().int().min(2).max(10),
   rights: z.literal("on").optional(),
   requestKey: uuid,
+  mode: z.enum(["ai", "manual"]).default("ai"),
+  title: z.string().trim().max(140).default(""),
 });
+
+const EPISODE_TITLES: Record<keyof typeof STORY_LANGUAGES, (number: number) => string> = { uz: (number) => `${number}-qism`, ru: (number) => `Эпизод ${number}`, en: (number) => `Episode ${number}` };
 
 export async function createSeriesAction(_previous: FormActionState, formData: FormData): Promise<FormActionState> {
   const parsed = newSeriesSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) return error(parsed.error.issues[0]?.message ?? "Check the form.");
-  const { rights, ...input } = parsed.data;
+  const { rights, mode, title, ...input } = parsed.data;
   if (input.sourceType === "literary" && !rights) return error("Confirm that the work is in the public domain or that you have permission to adapt it.");
+  if (mode === "manual" && title.length < 2) return error("Give the series a title.");
   const { workspace } = await resolveWorkspaceContext();
   const correlationId = randomUUID();
   let seriesId: string;
   try {
     // Also proves the table exists, before anything is paid for.
     if ((await countSeries(workspace.id)) >= MAX_SERIES_PER_WORKSPACE) return error("Your workspace has too many series. Delete one you no longer need.");
-    const story = await generateStorySeries({ ...input, visualStyle: VISUAL_STYLES[input.visualStyle].label, workspaceId: workspace.id, correlationId });
+    if (mode === "manual" && !(await consumeRateLimit("storyWrites", workspace.id))) return error(RATE_LIMITED_MESSAGE);
+    // Written by hand: no AI request, so it works while the provider does not.
+    const story = mode === "manual"
+      ? { title, logline: "", characters: [], episodes: Array.from({ length: input.episodeCount }, (_, index) => ({ title: EPISODE_TITLES[input.language](index + 1), summary: "" })) }
+      : await generateStorySeries({ ...input, visualStyle: VISUAL_STYLES[input.visualStyle].label, workspaceId: workspace.id, correlationId });
     seriesId = await createSeries(workspace.id, {
       title: story.title,
       logline: story.logline,
@@ -123,7 +132,7 @@ const seriesSchema = z.object({
   seriesId: uuid,
   title: z.string().trim().min(2).max(140),
   visualStyle: z.enum(keys(VISUAL_STYLES)),
-  characters: z.array(characterSchema).min(1).max(MAX_CHARACTERS),
+  characters: z.array(characterSchema).max(MAX_CHARACTERS),
 });
 const sceneSchema = z.object({
   narration: z.string().trim().max(600),
@@ -137,7 +146,7 @@ const sceneSchema = z.object({
 const episodeSchema = z.object({
   episodeId: uuid,
   title: z.string().trim().min(2).max(140),
-  summary: z.string().trim().min(2).max(800),
+  summary: z.string().trim().max(800),
   scenes: z.array(sceneSchema).max(MAX_SCENES),
   caption: z.string().trim().max(1500),
   hashtags: z.array(z.string().trim().regex(/^#[\p{L}\p{M}\p{N}_]+$/u, "Hashtags start with # and contain no spaces or punctuation.")).max(20),

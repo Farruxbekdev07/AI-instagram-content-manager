@@ -95,6 +95,26 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("story studio", () => {
     expect((await download(first.id, "srt")).status).toBe(401);
   });
 
+  it("creates a series by hand without calling AI, ready for scenes and characters", async () => {
+    const workspaceId = await newWorkspace();
+    context.workspaceId = workspaceId;
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    vi.stubEnv("GEMINI_API_KEY", "");
+    expect((await createSeriesAction(idleActionState, seriesForm({ mode: "manual" }))).message).toBe("Give the series a title.");
+    expect((await createSeriesAction(idleActionState, seriesForm({ mode: "manual", title: "Asar", sourceType: "literary" }))).message).toContain("public domain");
+    await expect(createSeriesAction(idleActionState, seriesForm({ mode: "manual", title: "Mening ertagim" }))).rejects.toThrow(/REDIRECT \/stories\//);
+    const [series] = await listSeries(workspaceId, { limit: 10, offset: 0 });
+    const episodes = await listEpisodes(workspaceId, series.id);
+    expect(series.title).toBe("Mening ertagim");
+    expect(episodes.map((episode) => [episode.title, episode.scenes])).toEqual([["1-qism", []], ["2-qism", []]]);
+    expect((await saveSeriesAction({ seriesId: series.id, title: "Mening ertagim", visualStyle: "anime", characters: [] })).status).toBe("success");
+    expect((await saveSeriesAction({ seriesId: series.id, title: "Mening ertagim", visualStyle: "anime", characters: [{ id: "c1", name: "Bulut", role: "", appearance: "a small round white cloud" }] })).status).toBe("success");
+    expect((await saveEpisodeAction({ episodeId: episodes[0].id, title: "1-qism", summary: "", caption: "", hashtags: [], scenes: [{ narration: "Salom", onScreenText: "", visual: "A cloud", durationSeconds: 3, characterIds: ["c1"] }] })).status).toBe("success");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await getDb().select().from(generationRuns).where(eq(generationRuns.workspaceId, workspaceId))).toHaveLength(0);
+  });
+
   it("saves edits and rejects invalid ones", async () => {
     const workspaceId = await newWorkspace();
     const { series, episodes } = await createSeriesFor(workspaceId);

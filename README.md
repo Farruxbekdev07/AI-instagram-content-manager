@@ -5,7 +5,7 @@
 ## Available today
 - Creator profile, saved ideas, drafts with revision history
 - Gemini-backed idea and content generation
-- Story studio: animated episodic Reel series with consistent characters and visual style, editable storyboards, video prompts, script and `.srt` export (Uzbek, Russian, English content)
+- Story studio: animated episodic Reel series, planned by AI or written by hand, with consistent characters and visual style, editable storyboards, video prompts, script and `.srt` export (Uzbek, Russian, English content)
 - Reel assembly: attach a picture or clip and a voice-over to each scene and join them into one vertical video with subtitles (needs private storage and Trigger.dev)
 - Private video library (upload, preview, caption and hashtags, download, delete)
 

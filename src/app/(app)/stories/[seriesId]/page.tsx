@@ -25,7 +25,7 @@ export default async function SeriesPage({ params }: { params: Promise<{ seriesI
       <p className="mt-2 text-sm text-muted">{episode.summary}</p>
       <div className="mt-4">{episode.scenes.length > 0
         ? <Link href={`/stories/${series.id}/${episode.id}`} className="text-sm font-semibold text-brand">Open storyboard ({episode.scenes.length} scenes)</Link>
-        : <GenerateEpisodeButton episodeId={episode.id} />}</div>
+        : <div className="flex flex-wrap items-center gap-4"><GenerateEpisodeButton episodeId={episode.id} /><Link href={`/stories/${series.id}/${episode.id}`} className="text-sm font-semibold text-brand">Write scenes yourself</Link></div>}</div>
     </li>)}</ol>
     <div className="mt-8"><SeriesEditor seriesId={series.id} title={series.title} visualStyle={series.visualStyle} characters={series.characters} /></div>
     <form action={deleteSeriesAction} className="mt-8"><input type="hidden" name="id" value={series.id} /><DeleteSeriesButton /></form>

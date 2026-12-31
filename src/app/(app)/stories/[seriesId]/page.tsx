@@ -8,7 +8,7 @@ import { SeriesEditor } from "@/features/stories/series-editor";
 import { getSeries, listEpisodes } from "@/server/story-repository";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 export default async function SeriesPage({ params }: { params: Promise<{ seriesId: string }> }) {
   const { workspace } = await resolveWorkspaceContext();

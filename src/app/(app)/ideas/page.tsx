@@ -9,7 +9,7 @@ import { getDb } from "@/server/db/client";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 
 // Generation actions run under this route; see server/ai/generation-limits.ts.
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 export default async function IdeasPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const { workspace } = await resolveWorkspaceContext();

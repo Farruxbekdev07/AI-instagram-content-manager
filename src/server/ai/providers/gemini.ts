@@ -25,8 +25,11 @@ const blockedSchema = z.union([
 /**
  * Gemini 3 thinks before answering and the thinking counts against
  * maxOutputTokens, so it is kept low. Its sampling parameters are deprecated.
+ * As a fallback a model has less time left, so it thinks as little as it can;
+ * not every model accepts "minimal" (gemini-3.8-flash does not).
  */
-const modelSettings = (model: string) => (model.startsWith("gemini-3") ? { thinkingConfig: { thinkingLevel: "low" } } : { temperature: 0.75 });
+const MINIMAL_THINKING = new Set(["gemini-3.6-flash"]);
+const modelSettings = (model: string, role: "primary" | "fallback") => (model.startsWith("gemini-3") ? { thinkingConfig: { thinkingLevel: role === "fallback" && MINIMAL_THINKING.has(model) ? "minimal" : "low" } } : { temperature: 0.75 });
 const truncatedSchema = z.object({ candidates: z.array(z.object({ finishReason: z.literal("MAX_TOKENS") })).min(1) });
 const TRUNCATED_MESSAGE = "Gemini cut the answer off before it finished. Try again with fewer items.";
 
@@ -34,7 +37,7 @@ const MAX_RETRIES = 3;
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 const BASE_DELAY_MS = 500;
 const MAX_BACKOFF_MS = 8_000;
-const ATTEMPT_TIMEOUT_MS = 45_000;
+const ATTEMPT_TIMEOUT_MS = 75_000;
 const MIN_ATTEMPT_MS = 1_000;
 
 function safeCode(value: unknown): string | undefined {
@@ -113,7 +116,7 @@ async function generateWithModel<T>(input: StructuredRequest<T>): Promise<Struct
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: input.system }] },
           contents: [{ role: "user", parts: [{ text: input.prompt }] }],
-          generationConfig: { responseMimeType: "application/json", maxOutputTokens: input.maxOutputTokens, ...modelSettings(input.model) },
+          generationConfig: { responseMimeType: "application/json", maxOutputTokens: input.maxOutputTokens, ...modelSettings(input.model, input.providerRole) },
         }),
       });
 

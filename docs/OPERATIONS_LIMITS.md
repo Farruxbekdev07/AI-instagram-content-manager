@@ -46,7 +46,7 @@ Each provider call first reserves its worst-case cost under a database lock, so 
 | `AI_MAX_ACTIVE_JOBS_PER_WORKSPACE` | 3 | Queued or running jobs per workspace |
 | `AI_CIRCUIT_FAILURES` | 3 | Consecutive outages that open the breaker; `0` turns it off |
 | `AI_CIRCUIT_COOLDOWN_MS` | 30000 | How long a text model is skipped before one trial call |
-| `AI_GENERATION_DEADLINE_MS` | 45000 | Total time for one text request |
+| `AI_GENERATION_DEADLINE_MS` | 100000 | Total time for one text request, 5000 to 110000. The host must allow a request to wait that long |
 
 `0` pauses what it limits; an unreadable value keeps the default. Over a limit, the request is refused at once, not queued. Also fixed in code: 10 attempts per 5 minutes and 60 per day per workspace.
 

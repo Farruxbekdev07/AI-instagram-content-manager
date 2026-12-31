@@ -20,6 +20,7 @@ export function GenerateEpisodeButton({ episodeId, regenerate = false }: { episo
     <input type="hidden" name="episodeId" value={episodeId} />
     <input type="hidden" name="requestKey" value={requestKey} />
     <button disabled={pending || !requestKey} className={`rounded-xl px-4 py-2 text-sm font-medium disabled:opacity-60 ${regenerate ? "border border-line bg-white" : "bg-ink text-white"}`}>{pending ? "Storyboarding…" : regenerate ? "Regenerate" : "Create storyboard"}</button>
+    {pending && <p role="status" className="mt-2 text-sm text-muted">This can take up to two minutes.</p>}
     {state.status === "error" && <p role="alert" className="mt-2 text-sm text-red-600">{state.message}</p>}
   </form>;
 }

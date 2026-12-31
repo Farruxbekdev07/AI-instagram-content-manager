@@ -57,6 +57,22 @@ describe("generation deadline", () => {
     expect(await result).toMatchObject({ model: "fallback" });
   });
 
+  it("accepts a slow answer from the primary, and lets a late fallback think as little as it can", async () => {
+    delete process.env.AI_GENERATION_DEADLINE_MS;
+    Object.assign(process.env, { AI_MODEL: "gemini-3.8-flash", AI_FALLBACK_MODEL: "gemini-3.6-flash" });
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => setTimeout(() => resolve(success()), 50_000))));
+    const slow = run();
+    await vi.advanceTimersByTimeAsync(50_000);
+    expect(await slow).toMatchObject({ model: "gemini-3.8-flash" });
+
+    const fetch = vi.fn((url: string, init: RequestInit) => url.includes("3.8") ? hang(init.signal!) : new Promise<Response>((resolve) => setTimeout(() => resolve(success()), 30_000)));
+    vi.stubGlobal("fetch", fetch);
+    const late = run();
+    await vi.advanceTimersByTimeAsync(95_000);
+    expect(await late).toMatchObject({ model: "gemini-3.6-flash" });
+    expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init.body)).generationConfig.thinkingConfig.thinkingLevel)).toEqual(["low", "minimal"]);
+  });
+
   it("does not wait for a retry that would pass the deadline", async () => {
     process.env.AI_GENERATION_DEADLINE_MS = "8000";
     const fetch = vi.fn(async () => new Response("{}", { status: 503, headers: { "retry-after": "8" } }));

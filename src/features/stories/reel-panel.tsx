@@ -49,7 +49,7 @@ export function ReelPanel({ episodeId, blocked, initialReels }: { episodeId: str
       <button type="button" onClick={create} disabled={pending || active || Boolean(blocked)} className="rounded-xl bg-ink px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60">{pending ? "Starting…" : "Create Reel"}</button>
       {blocked && !active && <span className="text-sm text-muted">{blocked}</span>}
     </div>
-    {state.message && <p role={state.status === "error" ? "alert" : "status"} className={`text-sm ${state.status === "error" ? "text-red-600" : "text-emerald-700"}`}>{state.message}</p>}
+    {state.message && (state.status === "error" || active) && <p role={state.status === "error" ? "alert" : "status"} className={`text-sm ${state.status === "error" ? "text-red-600" : "text-emerald-700"}`}>{state.message}</p>}
     {reels.length > 0 && <ul className="grid gap-4" aria-live="polite">{reels.map((reel) => <li key={reel.id} className="border-t border-line pt-4 text-sm">
       <div className="flex items-center justify-between gap-4">
         <span className="font-medium">{LABELS[reel.status]}</span>

@@ -9,7 +9,7 @@ import { listEpisodeMedia } from "@/server/story-media";
 import { getEpisode } from "@/server/story-repository";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 /** Undefined when Reels cannot be made here; the storyboard itself still works. */
 async function loadReel(workspaceId: string, episodeId: string) {

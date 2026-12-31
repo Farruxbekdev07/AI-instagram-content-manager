@@ -27,7 +27,7 @@ export function NewSeriesForm({ defaultLanguage = "uz" }: { defaultLanguage?: ke
     <label className="text-sm font-medium">Visual style<select className={field} name="visualStyle" defaultValue="storybook">{Object.entries(VISUAL_STYLES).map(([value, style]) => <option key={value} value={value}>{style.label}</option>)}</select></label>
     <label className="text-sm font-medium">Episodes<select className={field} name="episodeCount" defaultValue="5">{[2, 3, 4, 5, 6, 8, 10].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
     {sourceType === "literary" && <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" name="rights" className="mt-1" />The work is in the public domain, or I have permission to adapt it.</label>}
-    <div className="sm:col-span-2"><button disabled={pending || !requestKey} className="rounded-xl bg-ink px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60">{!pending ? "Create series" : manual ? "Creating…" : "Writing the series…"}</button></div>
+    <div className="sm:col-span-2"><button disabled={pending || !requestKey} className="rounded-xl bg-ink px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60">{!pending ? "Create series" : manual ? "Creating…" : "Writing the series…"}</button>{pending && !manual && <p role="status" className="mt-2 text-sm text-muted">This can take up to two minutes.</p>}</div>
     {state.status === "error" && <p role="alert" className="text-sm text-red-600 sm:col-span-2">{state.message}</p>}
   </form>;
 }

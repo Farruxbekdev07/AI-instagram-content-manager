@@ -73,9 +73,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("operational limits", () => {
     const release = holdProvider();
     const shared = await createWorkspace();
     const ids = await Promise.all(Array.from({ length: 5 }, async () => (separate ? createWorkspace() : shared)));
-    const results = ids.map((id) => generate(id).then(() => "done" as const, (error: unknown) => error));
-    await vi.waitFor(async () => expect(fetch).toHaveBeenCalledTimes(2));
-    setTimeout(release, 50);
+    let refusals = 0;
+    const results = ids.map((id) => generate(id).then(() => "done" as const, (error: unknown) => { refusals += 1; return error; }));
+    // Released only after the others were turned away: a late one would find a free place.
+    await vi.waitFor(() => { expect(fetch).toHaveBeenCalledTimes(2); expect(refusals).toBe(3); }, { timeout: 4_000 }).finally(release);
     const settled = await Promise.all(results);
 
     expect(settled.filter((result) => result === "done")).toHaveLength(2);

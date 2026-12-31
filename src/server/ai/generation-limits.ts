@@ -1,7 +1,7 @@
-/** `maxDuration` of the pages that run generation actions is 60s; keep headroom for auth and database work. */
-export const MAX_GENERATION_DEADLINE_MS = 50_000;
+/** `maxDuration` of the pages that run generation actions is 120s; keep headroom for auth and database work. */
+export const MAX_GENERATION_DEADLINE_MS = 110_000;
 export const MIN_GENERATION_DEADLINE_MS = 5_000;
-export const DEFAULT_GENERATION_DEADLINE_MS = 45_000;
+export const DEFAULT_GENERATION_DEADLINE_MS = 100_000;
 
 /** Far beyond any live request, so an older unfinished run was interrupted. */
 export const STALE_RUN_AFTER_MS = 5 * 60_000;

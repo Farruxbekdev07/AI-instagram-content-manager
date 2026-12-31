@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { UserButton } from "@clerk/nextjs";
+import { AfterHydration } from "@/features/account/after-hydration";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 
 const navigation = [
@@ -37,7 +38,7 @@ export default async function WorkspaceLayout({ children }: Readonly<{ children:
         <div className="mt-8 hidden border-t border-line pt-5 text-xs text-muted md:block">M1 workspace · v0.1</div>
       </aside>
       <section className="w-full md:ml-64">{children}</section>
-      <div className="fixed right-5 top-5 z-10"><UserButton /></div>
+      <div className="fixed right-5 top-5 z-10"><AfterHydration><UserButton /></AfterHydration></div>
     </main>
   );
 }

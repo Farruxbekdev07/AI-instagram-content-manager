@@ -4,7 +4,7 @@ Written 2026-12-31 from the repository, not from earlier reports. Each claim is 
 **[now]** checked while writing, **[earlier]** checked live in the previous session, **[unverified]** not checked.
 Re-check anything that can change (deploys, provider state, prices) before relying on it.
 
-**Update, 2026-12-31, later session:** scene clips are generated inside the episode (see [ARCHITECTURE](ARCHITECTURE.md#story-studio)). Tested against mocks only; not seen in a real browser or with fal.ai. No migration. **The worker changed:** until the user runs `npx trigger.dev@4.9.10 deploy --env staging`, a finished scene clip goes to the video library instead of its scene. Sections 2 to 9 describe the state before this change unless they say otherwise.
+**Update, 2026-12-31, later session:** scene clips are generated inside the episode (see [ARCHITECTURE](ARCHITECTURE.md#story-studio)). Tested against mocks only; not seen in a real browser or with fal.ai. No migration. The user reports deploying the tasks to the Trigger.dev staging environment; the version there was not read. On staging the button is shown and correctly disabled for an unsaved scene; no clip was requested. Sections 2 to 9 describe the state before this change unless they say otherwise.
 
 ## 1. Overview, architecture, stack
 AI Instagram Video Studio for creators in Uzbekistan and Central Asia: idea → script → storyboard → video → export → publish. Flagship flow: **Story studio**, episodic animated Reel series from tales, legends or own ideas, with content in Uzbek, Russian or English.
@@ -86,7 +86,8 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - `trigger.config.ts`: project from `TRIGGER_PROJECT_REF`, `react-server` condition, build extensions `ffmpeg()` and `fonts-noto-core`.
 - Tasks: `ai-generation-job` (3 per workspace, 5 attempts), `ai-job-reconciliation` (every 5 minutes), `reel-render` (`medium-1x`, 2 at once across all workspaces, 25 minutes, 2 attempts).
 - The user deployed the tasks for staging, and `reel-render` completed a real run in about 30 seconds [earlier]. The deployed version cannot be read from here: the `trigger` MCP server runs with `--dev-only`. Do not work around that.
-- **Pushing to Git does not deploy tasks.** After changing `trigger/`, `trigger.config.ts` or any server code they import, the user must run `npx trigger.dev@4.9.10 deploy --env staging`. `34567d7` and `20b671f` changed no task or Reel code.
+- **Every push of this branch deploys the tasks to the Trigger.dev `prod` environment**, through Trigger.dev's GitHub integration (seen in the check runs of `92187f7`, `20b671f`, `7a78b1b` and `c986900`). The user does not want this and is to turn it off in the Trigger.dev project settings. **Do not push until they confirm it is off.**
+- No push was seen deploying to `staging`: after changing `trigger/`, `trigger.config.ts` or server code they import, the user must run `npx trigger.dev@4.9.10 deploy --env staging`. Which environment the `TRIGGER_SECRET_KEY` on Railway staging belongs to is unknown.
 - Before editing Trigger.dev code, load the skill `trigger-authoring-tasks` (required by `CLAUDE.md`).
 
 ## 8. Cloudflare R2
@@ -118,7 +119,7 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 
 **Other open items**
 - Gemini 3.8 and 3.6 Flash prices double on **2027-01-01** to 1.50 input and 7.50 output per million tokens. If Railway or Trigger.dev still hold 0.75 and 3.75, spending is under-counted. Current values unknown.
-- Browser console errors seen on staging `/dashboard` (React #418 hydration, `parentNode` of null); cause not determined. The page, its layout and the root layout render nothing that differs between server and browser, so the remaining suspects are Clerk's `UserButton` and browser extensions or page translation. Next step: reproduce in a clean browser profile.
+- React #418 and `parentNode` errors, seen now and then on staging `/dashboard` and `/stories`: Clerk's `UserButton` renders an element during hydration if its script loaded before React. Fixed with `AfterHydration` and reproduced in a test; not yet confirmed on staging.
 - `npm audit` lists 5 new advisories in development dependencies only (`npm audit --omit=dev`, the CI check, is clean).
 - Test data on staging: series "SINOV Reel", its two scene files and one video. Delete only if the user asks.
 - Content-Security-Policy is report-only until `CSP_ENFORCE=true`.
@@ -141,8 +142,8 @@ The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets an
 1. **User:** check `AI_MODEL_PRICES` in Railway and Trigger.dev against the 2027 prices.
 2. **Gemini:** ask the user before any new request. Retry once later; if it still returns 503, propose the fallback model from section 10 again. Then verify AI series, episodes, ideas and drafts.
 3. Verify a voice-over scene on staging; it needs no paid service.
-4. **User:** deploy the Trigger.dev tasks (scene clips).
-5. Find the cause of the `/dashboard` console errors.
+4. **User:** turn off the automatic `prod` deploy in Trigger.dev, then push.
+5. After the next staging deploy, load `/dashboard` and `/stories` several times and check the console.
 6. Next product step: animate a scene's own picture (image to video), which keeps characters more consistent. Scene pictures go up to 15 MB, starting images only to 2 MB. Build it against mocks until fal.ai is funded.
 7. When funded: one real fal.ai generation, from a scene, including cancellation and the billed amount.
 8. Generated voice-over and background music.

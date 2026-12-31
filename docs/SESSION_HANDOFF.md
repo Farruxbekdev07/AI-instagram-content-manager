@@ -1,0 +1,165 @@
+# Session handoff
+
+Written 2026-12-31 from the repository, not from earlier reports. Each claim is marked where it matters:
+**[now]** checked while writing, **[earlier]** checked live in the previous session, **[unverified]** not checked.
+Re-check anything that can change (deploys, provider state, prices) before relying on it.
+
+## 1. Overview, architecture, stack
+AI Instagram Video Studio for creators in Uzbekistan and Central Asia: idea → script → storyboard → video → export → publish. Flagship flow: **Story studio**, episodic animated Reel series from tales, legends or own ideas, with content in Uzbek, Russian or English.
+
+- Modular monolith: Next.js 15 App Router, React 19, TypeScript, Tailwind 3, Zod 4. Node 24 in CI.
+- Clerk (auth), Neon PostgreSQL through Drizzle, Gemini REST (text), fal.ai (video, mocked only so far), Trigger.dev SDK 4.9.10 (background work), private Cloudflare R2 (files), Railway (hosting), GitHub Actions (CI), Vitest 5.
+
+| Path | Role |
+|---|---|
+| `src/app/(app)`, `src/app/api` | Pages and route handlers |
+| `src/features` | Forms, client components, server actions |
+| `src/server` | Domain services and repositories; `db/schema.ts` is the schema |
+| `src/server/ai` | Routing, orchestrator, spending, provider adapters |
+| `src/server/jobs`, `trigger/ai-generation.ts` | Durable provider jobs (video) |
+| `src/server/reels`, `trigger/reel-render.ts` | FFmpeg Reel assembly |
+| `src/server/story-media.ts`, `story-repository.ts` | Scene files; series and episodes |
+
+Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMITS.md), [DATABASE_SCHEMA](DATABASE_SCHEMA.md), [ROADMAP](ROADMAP.md), [PUBLISHING](PUBLISHING.md).
+
+## 2. Git state [now]
+- Branch `feat/mvp-foundation`. Latest code commit `20b671f` "fix: give Gemini enough time to answer", pushed. This document was committed after it; check `git status` for whether that commit is pushed.
+- At `20b671f`, 28 commits ahead of `origin/main`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own and a trial merge is clean. No open PR, stash or extra worktree.
+- **Uncommitted, all to be left alone:**
+  - `.env.example`: one blank line added (the user's).
+  - `.claude/`, `.mcp.json`, `CLAUDE.md`: untracked Trigger.dev agent setup (the user's).
+- No unfinished code exists in the working tree.
+
+## 3. MVP feature status
+| Feature | Code | Live on staging |
+|---|---|---|
+| Sign-in, workspace, profile, ideas, drafts and revisions | Done | Sign-in works [earlier]; the rest [unverified] |
+| AI ideas and drafts (Gemini) | Done | [unverified]; same provider path as the failing series flow |
+| AI story series and episodes | Done | **Fails: Gemini unavailable**, see section 10 |
+| Series written by hand, no AI | Done | Works [earlier] |
+| Storyboard editor | Done | Works [earlier] |
+| Script and `.srt` export | Done | [unverified] |
+| Scene picture and clip upload | Done | Works [earlier] |
+| Scene voice-over upload | Done | [unverified]; covered by tests |
+| Reel assembly with subtitles | Done | Works, picture + clip, no voice-over [earlier] |
+| Video library: upload, preview, caption, download, delete | Done | Assembled Reel appears there [earlier]; direct upload [unverified] |
+| fal.ai video generation | Done against mocks | **Never run for real**; a real attempt got 403 from fal, testing postponed until funded |
+| Publish to Instagram | Review screen only; `getInstagramConnection` always returns null | Not built |
+| Copilot, AutoPilot, scheduling, analytics, payments | Not built | – |
+| Generated voice-over, music, free-form editing | Not built | – |
+
+## 4. Recent work and decisions
+- `92187f7` Reel assembly (tables, uploads, FFmpeg worker, UI, cleanup).
+- `34567d7` Series can be created by hand, so the product works without Gemini.
+- `20b671f` Text deadline raised to 100 s (maximum 110 s; pages have `maxDuration = 120`), 75 s per attempt, and `minimal` thinking for the `gemini-3.6-flash` fallback. This exposed the real error but did not cure it.
+
+Decisions to keep:
+- Text generation is synchronous; only video jobs and Reel assembly use Trigger.dev.
+- Reel assembly works from a snapshot of the storyboard and calls no AI provider. The Reel becomes an ordinary `video_assets` row with the render's ID.
+- Scene prompts are composed at read time, so editing a character updates all episodes.
+- AI spending is reserved at worst case before each call. A timeout keeps the reservation. Missing budgets or prices block generation on purpose.
+- A provider start with an unknown outcome is never repeated, to avoid double billing.
+- Browser uploads go straight to private storage with 5-minute signed URLs, exact length and `If-None-Match: *`.
+
+## 5. Database
+Eight migrations, `0000` to `0007`; `db:check` passes [now]. 18 tables:
+- Identity: `users`, `workspaces`, `workspace_members`, `creator_profiles`, `account_deletions`
+- Content: `content_ideas`, `content_drafts`, `draft_revisions`, `story_series`, `story_episodes`
+- Media: `video_assets`, `story_media`, `reel_renders`
+- Operations: `generation_runs`, `generation_jobs`, `ai_usage`, `ai_usage_units`, `rate_limit_counters`
+
+**Staging:** the features that need `0006` and `0007` work there [earlier]; the journal table itself was not read. **Production database:** state unknown; do not touch.
+The user applies migrations; an agent must not run `db:migrate` against a real database.
+
+## 6. Railway
+- One project, two environments: `staging` and `production`. **Check the environment switcher before reading logs**; `production` opened by default and had no logs in the last day [earlier].
+- Staging: <https://ai-instagram-content-manager-staging.up.railway.app>. Deploy of `20b671f` succeeded and `/api/health` returns `ok` [now]. Pushing this branch has triggered a staging deploy each time.
+- `production` shows a service "Online" [earlier]; its branch, version and variables are unknown.
+- The account is on the Trial plan, so check the remaining credit.
+- Variables were not read. No scheduler for the cleanup route is configured in this repository; whether one exists elsewhere is unknown.
+- Useful log query: Observability, `logs{"ai-generation"}`.
+
+## 7. Trigger.dev
+- `trigger.config.ts`: project from `TRIGGER_PROJECT_REF`, `react-server` condition, build extensions `ffmpeg()` and `fonts-noto-core`.
+- Tasks: `ai-generation-job` (3 per workspace, 5 attempts), `ai-job-reconciliation` (every 5 minutes), `reel-render` (`medium-1x`, 2 at once across all workspaces, 25 minutes, 2 attempts).
+- The user deployed the tasks for staging, and `reel-render` completed a real run in about 30 seconds [earlier]. The deployed version cannot be read from here: the `trigger` MCP server runs with `--dev-only`. Do not work around that.
+- **Pushing to Git does not deploy tasks.** After changing `trigger/`, `trigger.config.ts` or any server code they import, the user must run `npx trigger.dev@4.9.10 deploy --env staging`. `34567d7` and `20b671f` changed no task or Reel code.
+- Before editing Trigger.dev code, load the skill `trigger-authoring-tasks` (required by `CLAUDE.md`).
+
+## 8. Cloudflare R2
+- Private bucket through the S3 API. In production mode uploads also need `VIDEO_UPLOADS_ENABLED=true`; they work on staging.
+- **CORS is correct for the staging origin** [now]: preflight returns 204, methods `GET, PUT, HEAD`, headers `content-type, if-none-match`. Any other origin (production domain, localhost) needs its own rule.
+- `S3_ENDPOINT` probably already ends with the bucket name, so object paths contain it twice. Harmless; changing it would orphan existing files.
+- Limits: 5 GB of videos and 1 GB of scene files per workspace; pictures and audio 15 MB, clips 60 MB.
+- `npm run storage:verify` tests the real bucket using `.env.local`. It is skipped in the normal suite and was not run in this session.
+
+## 9. FFmpeg and Reel rendering
+- Worker: installed by the Trigger.dev extensions. CI: `apt-get`. Overridable with `FFMPEG_PATH` and `FFPROBE_PATH`.
+- Output: 1080x1920, 30 fps, burnt-in subtitles, at most 180 seconds. A scene lasts its planned time or its voice-over, whichever is longer. One unfinished Reel and 20 per day per workspace (`REEL_DAILY_LIMIT`).
+- A 10-second, two-scene Reel with Uzbek subtitles was made and inspected on staging [earlier].
+- Local: FFmpeg is not in the project. A temporary copy is in `%TEMP%\claude\s\294998746722\scratchpad\ff` and a temporary PostgreSQL 16 (port 5499, databases `t1` to `t3`, stopped) in `...\scratchpad\pg`. Both may disappear.
+
+## 10. Bugs, test status, unfinished work
+**Checks on `20b671f`:** 356 tests passed, 3 skipped (real bucket), 0 failed; lint, typecheck, build, `db:check` and `npm audit` clean [now]. GitHub CI: success [now].
+
+**Open bug: Gemini never answers on staging.** Three series attempts on 2026-12-31 failed. Railway logs for the third (`569c2cb2-2c40-49ca-aae7-728bb27d9fad`):
+
+| Model | Attempts |
+|---|---|
+| `gemini-3.8-flash` | 503 UNAVAILABLE after 53.0 s, then timeout at 12.4 s |
+| `gemini-3.6-flash` | 503 after 12.6 s, 503 after 4.1 s, then timeout at 17.4 s |
+
+- Finding: Google reports itself overloaded. The first two attempts (`8cf0ccf0…`, `8504eb6b…`) only show our own timeouts, so 503 is proven for the third only.
+- Not proven: whether it is temporary, or related to our request shape (JSON output with `thinkingConfig`).
+- Proposed, **declined for now by the user**: `AI_FALLBACK_MODEL=gemini-3.5-flash-lite` plus its price in `AI_MODEL_PRICES` (`input` 0.3, `output` 2.5, read 2026-12-31). Routing accepts a model outside the catalog, but a fallback without a price blocks all text generation. The adapter would send `thinkingLevel: "low"` to it; confirm that model accepts it first.
+
+**Other open items**
+- Gemini 3.8 and 3.6 Flash prices double on **2027-01-01** to 1.50 input and 7.50 output per million tokens. If Railway or Trigger.dev still hold 0.75 and 3.75, spending is under-counted. Current values unknown.
+- Browser console errors seen on staging `/dashboard` (React #418 hydration, `parentNode` of null); cause not determined.
+- `README.md` still says the deadline defaults to 45000 with range 5000-50000; the code uses 100000 and 5000-110000.
+- `ROADMAP.md` still shows staging checks for uploads, Reel assembly and the Trigger.dev deploy as open. `REEL_DAILY_LIMIT` is missing from `.env.example`.
+- Test data on staging: series "SINOV Reel", its two scene files and one video. Delete only if the user asks.
+- Content-Security-Policy is report-only until `CSP_ENFORCE=true`.
+
+## 11. Environment variables (names only)
+- **App:** `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CRON_SECRET`, `CSP_ENFORCE`
+- **Database:** `DATABASE_URL`, `DATABASE_URL_MIGRATION`
+- **Text AI:** `AI_PROVIDER`, `AI_MODEL`, `AI_FALLBACK_MODEL`, `GEMINI_API_KEY`, `AI_GENERATION_DEADLINE_MS`
+- **Budgets, required outside development:** `AI_GLOBAL_DAILY_BUDGET_USD`, `AI_GLOBAL_MONTHLY_BUDGET_USD`, `AI_WORKSPACE_DAILY_BUDGET_USD`, `AI_WORKSPACE_MONTHLY_BUDGET_USD`, `AI_MODEL_PRICES`
+- **Optional limits with defaults:** `AI_DAILY_GENERATION_LIMIT`, `AI_MAX_CONCURRENT_GENERATIONS`, `AI_MAX_CONCURRENT_PER_WORKSPACE`, `AI_MAX_ACTIVE_JOBS`, `AI_MAX_ACTIVE_JOBS_PER_WORKSPACE`, `AI_DAILY_JOB_LIMIT`, `AI_CIRCUIT_FAILURES`, `AI_CIRCUIT_COOLDOWN_MS`, `REEL_DAILY_LIMIT`
+- **Storage:** `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `VIDEO_UPLOADS_ENABLED`
+- **Trigger.dev:** `TRIGGER_SECRET_KEY` (web), `TRIGGER_PROJECT_REF` (deploy)
+- **fal.ai:** `FAL_KEY`, `FAL_VIDEO_MODEL`, `FAL_VIDEO_IMAGE_MODEL`, `FAL_VIDEO_DURATIONS`, `FAL_VIDEO_RESOLUTIONS`, `FAL_VIDEO_ASPECT_RATIOS`
+- **Test and local only:** `TEST_DATABASE_URL`, `FFMPEG_PATH`, `FFPROBE_PATH`
+- **Reserved, unused:** `OPENAI_API_KEY`, `META_APP_ID`, `META_APP_SECRET`, `META_REDIRECT_URI`
+
+The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets and `AI_MODEL_PRICES`, and `FAL_KEY` for video.
+
+## 12. Next steps, in order
+1. **User:** check `AI_MODEL_PRICES` in Railway and Trigger.dev against the 2027 prices.
+2. **Gemini:** ask the user before any new request. Retry once later; if it still returns 503, propose the fallback model from section 10 again. Then verify AI series, episodes, ideas and drafts.
+3. Verify a voice-over scene on staging; it needs no paid service.
+4. Fix the documentation drift in section 10 (README, ROADMAP, `.env.example`).
+5. Find the cause of the `/dashboard` console errors.
+6. Next product step: generate scene clips from the storyboard inside the episode. Build it against mocks until fal.ai is funded.
+7. When funded: one real fal.ai generation, including cancellation and the billed amount.
+8. Generated voice-over and background music.
+9. Start the Meta app and access review early, since it can take weeks; then connect and Publish Now.
+10. Before launch: schedule the cleanup route, enforce the CSP, add error monitoring, move Clerk off development keys, legal review, and define the production environment.
+
+## 13. Rules and constraints
+From the user:
+- Commit and push finished work to `feat/mvp-foundation` only, never to `main`, and only after tests, lint, typecheck and build pass.
+- Keep working functionality and the existing architecture. No rewrites, unrelated refactoring or unnecessary dependencies.
+- Spend no money on external APIs. Real fal.ai tests are postponed. Mock external services in tests. **Each real Gemini request needs its own approval; none is outstanding.**
+- Never print, log or commit secrets, and never expose provider keys or internal operation IDs to clients.
+- Do not change production databases or configuration, or invent secrets or budget values.
+- Do not claim that something works on staging or with a real provider unless it was checked there.
+- Make routine technical decisions independently; stop only for critical ones. Aim for the fastest route to a commercially usable MVP.
+- Answer the user in Uzbek, in plain words.
+
+Working practice:
+- Do not commit the user's own files listed in section 2, and do not open `.env.local` or Railway Variables.
+- Create new migrations with `npm run db:generate`; never edit an applied one.
+- `TEST_DATABASE_URL` must point to a disposable database. The suite can be split with `npx vitest run --shard=1/3`, one database per shard.
+- Railway and staging sign-ins in the browser pane belong to the user: never sign out or change settings there.

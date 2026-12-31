@@ -36,6 +36,12 @@ export function composeScenePrompt(series: { visualStyle: string; characters: St
   ].join("\n");
 }
 
+/** The shortest clip that fills the scene, or the longest there is: its last frame is then held. */
+export function clipSeconds(durations: number[], sceneSeconds: number): number {
+  const enough = durations.filter((seconds) => seconds >= sceneSeconds);
+  return enough.length ? Math.min(...enough) : Math.max(...durations);
+}
+
 export const totalSeconds = (scenes: Pick<StoryScene, "durationSeconds">[]) => scenes.reduce((sum, scene) => sum + scene.durationSeconds, 0);
 
 function timestamp(seconds: number) {

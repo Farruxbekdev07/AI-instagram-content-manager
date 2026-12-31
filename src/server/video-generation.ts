@@ -1,13 +1,15 @@
 import "server-only";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { modelKey } from "./ai/model-registry";
-import { hasUnitPrice } from "./ai/spending";
+import { AiBudgetError, hasUnitPrice } from "./ai/spending";
 import { readVideoConfig } from "./ai/video-config";
 import { getDb } from "./db/client";
 import { isMissingTable } from "./db/errors";
 import { generationJobs } from "./db/schema";
 import { enqueueGeneration, JobError, type JobDeps } from "./jobs/service";
 import { triggerQueue } from "./jobs/queue";
+import { logger } from "./logger";
+import { isStoryMediaFull } from "./story-media";
 import { consumeRateLimit } from "./rate-limit";
 import { imageType, MAX_INPUT_IMAGE_BYTES, removeInputImage, storeInputImage } from "./video-inputs";
 import { isVideoStorageFull } from "./video-repository";
@@ -55,6 +57,8 @@ export type VideoRequest = {
   aspectRatio: string;
   resolution: string;
   image?: Uint8Array;
+  /** Set when the clip belongs to a storyboard scene instead of the library. */
+  scene?: { episodeId: string; sceneId: string };
 };
 
 const jobByKey = (workspaceId: string, key: string) =>
@@ -79,7 +83,8 @@ export async function startVideoGeneration(request: VideoRequest, deps: JobDeps 
   const settingsCheck = falAdapter.operations!.inputSchema.safeParse(settings);
   if (!settingsCheck.success) throw new VideoRequestError(settingsCheck.error.issues[0]?.message ?? "Check the video settings.");
   if (!(await consumeRateLimit("videoGenerations", workspaceId))) throw new VideoRequestError("Too many video requests. Wait a few minutes and try again.");
-  if (await isVideoStorageFull(workspaceId)) throw new VideoRequestError("Your video storage is full. Delete videos you no longer need.");
+  if (settings.scene && (await isStoryMediaFull(workspaceId))) throw new VideoRequestError("Your workspace has no space left for scene files. Delete series you no longer need.");
+  if (!settings.scene && (await isVideoStorageFull(workspaceId))) throw new VideoRequestError("Your video storage is full. Delete videos you no longer need.");
 
   const imageKey = image && type ? await storeInputImage(workspaceId, requestKey, image, type) : undefined;
   const read = readVideoConfig();
@@ -100,10 +105,18 @@ export async function startVideoGeneration(request: VideoRequest, deps: JobDeps 
   }
 }
 
+/** What to tell the user when a request could not start. Unexpected problems go to the log. */
+export function videoRequestFailure(error: unknown, context: { correlationId: string; workspaceId: string }): string {
+  if (error instanceof VideoRequestError || error instanceof JobError) return error.message;
+  if (error instanceof AiBudgetError) return error.reason === "workspace_exhausted" ? "Your workspace reached its AI spending limit. Try again later. Nothing was charged." : "Video generation is temporarily unavailable. You were not charged.";
+  logger.error("video_generation_request_failed", error, context);
+  return `Video generation could not start. Reference: ${context.correlationId}.`;
+}
+
 /** What the browser sees of a job: no provider, model, operation or cost details. */
 export type VideoJobView = { id: string; status: string; prompt: string; message: string | null; videoId: string | null; createdAt: string };
 
-function failureMessage(status: string, category: string | null): string | null {
+export function failureMessage(status: string, category: string | null): string | null {
   if (status === "canceled") return "Canceled.";
   if (status !== "failed") return null;
   if (category?.startsWith("budget_")) return "The spending limit does not allow this video right now. You were not charged.";
@@ -114,6 +127,12 @@ function failureMessage(status: string, category: string | null): string | null 
   return "Video generation failed. Try again.";
 }
 
+export function visibleStatus({ status, cancelRequestedAt, triggerRunId }: Pick<typeof generationJobs.$inferSelect, "status" | "cancelRequestedAt" | "triggerRunId">): string {
+  if (cancelRequestedAt && ["queued", "running"].includes(status)) return "canceling";
+  return status === "queued" && !triggerRunId ? "not_sent" : status;
+}
+
+/** Videos made for the library; clips of storyboard scenes are shown in their episode. */
 export async function listVideoJobs(workspaceId: string, limit = 10): Promise<VideoJobView[]> {
   try {
     const rows = await getDb()
@@ -124,12 +143,12 @@ export async function listVideoJobs(workspaceId: string, limit = 10): Promise<Vi
         videoId: sql<string | null>`(select a.id::text from video_assets a where a.id = generation_jobs.id and a.workspace_id = generation_jobs.workspace_id and a.status in ('uploaded', 'ready'))`,
       })
       .from(generationJobs)
-      .where(and(eq(generationJobs.workspaceId, workspaceId), eq(generationJobs.kind, "video_generation")))
+      .where(and(eq(generationJobs.workspaceId, workspaceId), eq(generationJobs.kind, "video_generation"), sql`not ${generationJobs.input} ? 'scene'`))
       .orderBy(desc(generationJobs.createdAt))
       .limit(limit);
     return rows.map(({ id, status, errorCategory, createdAt, cancelRequestedAt, triggerRunId, prompt, videoId }) => ({
       id,
-      status: cancelRequestedAt && ["queued", "running"].includes(status) ? "canceling" : status === "queued" && !triggerRunId ? "not_sent" : status,
+      status: visibleStatus({ status, cancelRequestedAt, triggerRunId }),
       prompt,
       message: failureMessage(status, errorCategory),
       videoId: status === "succeeded" ? videoId : null,

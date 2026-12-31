@@ -5,21 +5,23 @@ import { EpisodeEditor } from "@/features/stories/episode-editor";
 import { GenerateEpisodeButton } from "@/features/stories/generate-episode-button";
 import { isMissingTable } from "@/server/db/errors";
 import { listReels, reelsReady } from "@/server/reels/service";
+import { listSceneClips, sceneClipSettings } from "@/server/scene-clips";
 import { listEpisodeMedia } from "@/server/story-media";
 import { getEpisode } from "@/server/story-repository";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 
 export const maxDuration = 120;
 
-/** Undefined when Reels cannot be made here; the storyboard itself still works. */
-async function loadReel(workspaceId: string, episodeId: string) {
-  if (!reelsReady()) return undefined;
+/** Empty when Reels cannot be made here; the storyboard itself still works. */
+async function loadProduction(workspaceId: string, episodeId: string) {
+  if (!reelsReady()) return {};
   try {
-    const [media, reels] = await Promise.all([listEpisodeMedia(workspaceId, episodeId), listReels(workspaceId, episodeId)]);
-    return { media, reels };
+    const settings = sceneClipSettings();
+    const [media, reels, clips] = await Promise.all([listEpisodeMedia(workspaceId, episodeId), listReels(workspaceId, episodeId), settings ? listSceneClips(workspaceId, episodeId) : []]);
+    return { reel: { media, reels }, clips: settings ? { durations: settings.durations, initial: clips } : undefined };
   } catch (error) {
     // Deployed before its migration.
-    if (isMissingTable(error)) return undefined;
+    if (isMissingTable(error)) return {};
     throw error;
   }
 }
@@ -30,13 +32,13 @@ export default async function EpisodePage({ params }: { params: Promise<{ series
   const found = ids.success ? await getEpisode(workspace.id, ids.data.episodeId) : null;
   if (!ids.success || !found || found.series.id !== ids.data.seriesId) notFound();
   const { series, episode } = found;
-  const reel = await loadReel(workspace.id, episode.id);
+  const { reel, clips } = await loadProduction(workspace.id, episode.id);
   return <div className="mx-auto max-w-3xl p-5 pt-20 md:p-10 md:pt-10">
     <Link href={`/stories/${series.id}`} className="text-sm text-brand">← {series.title}</Link>
     <header className="mb-6 mt-5 flex flex-wrap items-start justify-between gap-4">
       <div><h1 className="text-3xl font-semibold tracking-tight">Episode {episode.number}</h1><p className="mt-2 text-sm text-muted">Create a picture or clip from each prompt, attach it to its scene with your recorded narration, then join everything into one Reel.</p></div>
       <GenerateEpisodeButton episodeId={episode.id} regenerate={episode.scenes.length > 0} />
     </header>
-    <EpisodeEditor key={episode.id} series={{ visualStyle: series.visualStyle, characters: series.characters }} episode={{ id: episode.id, title: episode.title, summary: episode.summary, scenes: episode.scenes, caption: episode.caption, hashtags: episode.hashtags }} reel={reel} />
+    <EpisodeEditor key={episode.id} series={{ visualStyle: series.visualStyle, characters: series.characters }} episode={{ id: episode.id, title: episode.title, summary: episode.summary, scenes: episode.scenes, caption: episode.caption, hashtags: episode.hashtags }} reel={reel} clips={clips} />
   </div>;
 }

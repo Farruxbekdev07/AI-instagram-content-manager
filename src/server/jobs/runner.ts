@@ -166,7 +166,7 @@ async function advance(claimed: Job, context: RunnerContext, adapters: Record<st
         // Copying can take minutes: renew the lease first.
         if (!(await updateHeld(job, context.token, {}))) return lost(job);
         try {
-          output = await operations.persist({ workspaceId, jobId, model: job.model, output, correlationId: job.correlationId });
+          output = await operations.persist({ workspaceId, jobId, model: job.model, input: job.input, output, correlationId: job.correlationId });
         } catch (error) {
           if (retryable(error) && job.deadlineAt > new Date()) throw error;
           return finished(job, { status: "failed", errorCategory: category(error), usage });

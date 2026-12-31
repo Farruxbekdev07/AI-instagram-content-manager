@@ -12,6 +12,7 @@ import { AiBudgetError } from "@/server/ai/spending";
 import { isMissingTable } from "@/server/db/errors";
 import { logger } from "@/server/logger";
 import { consumeRateLimit, RATE_LIMITED_MESSAGE } from "@/server/rate-limit";
+import { cancelSeriesClips } from "@/server/scene-clips";
 import { ownsSceneMedia } from "@/server/story-media";
 import { countSeries, createSeries, deleteSeries, getEpisode, listEpisodes, MAX_SERIES_PER_WORKSPACE, updateEpisode, updateSeries } from "@/server/story-repository";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
@@ -135,6 +136,7 @@ const seriesSchema = z.object({
   characters: z.array(characterSchema).max(MAX_CHARACTERS),
 });
 const sceneSchema = z.object({
+  id: uuid.optional(),
   narration: z.string().trim().max(600),
   onScreenText: z.string().trim().max(120),
   visual: z.string().trim().min(3, "Every scene needs a visual description.").max(600),
@@ -182,6 +184,8 @@ export async function deleteSeriesAction(formData: FormData): Promise<void> {
   const id = uuid.safeParse(formData.get("id"));
   if (!id.success) return;
   const { workspace } = await resolveWorkspaceContext();
+  // Nobody could use these any more, and the provider bills what it finishes.
+  await cancelSeriesClips(workspace.id, id.data).catch((failure: unknown) => logger.error("scene_clip_cancel_failed", failure, { workspaceId: workspace.id }));
   await deleteSeries(workspace.id, id.data);
   revalidatePath("/stories");
   redirect("/stories");

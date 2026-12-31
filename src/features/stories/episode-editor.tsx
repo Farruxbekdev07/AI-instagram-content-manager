@@ -1,13 +1,15 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import type { FormActionState } from "@/features/forms/action-state";
 import type { StoryCharacter, StoryScene } from "@/server/db/schema";
 import type { ReelView } from "@/server/reels/service";
+import type { SceneClipView } from "@/server/scene-clips";
 import { saveEpisodeAction } from "./actions";
 import type { SceneMedia } from "./media-types";
 import { field } from "./new-series-form";
 import { ReelPanel } from "./reel-panel";
+import { SceneClip, useSceneClips } from "./scene-clips";
 import { SceneFile } from "./scene-files";
 import { composeScenePrompt, totalSeconds } from "./story-format";
 
@@ -18,9 +20,11 @@ type Props = {
   episode: { id: string; title: string; summary: string; scenes: StoryScene[]; caption: string; hashtags: string[] };
   /** Absent when this server cannot assemble Reels. */
   reel?: { media: SceneMedia[]; reels: ReelView[] };
+  /** Absent when this server cannot generate clips. */
+  clips?: { durations: number[]; initial: SceneClipView[] };
 };
 
-export function EpisodeEditor({ series, episode, reel }: Props) {
+export function EpisodeEditor({ series, episode, reel, clips }: Props) {
   const [title, setTitle] = useState(episode.title);
   const [summary, setSummary] = useState(episode.summary);
   // A stable key per row, so removing one does not move text into another.
@@ -34,24 +38,36 @@ export function EpisodeEditor({ series, episode, reel }: Props) {
   const [copied, setCopied] = useState<number | null>(null);
   const [state, setState] = useState<FormActionState>({ status: "idle" });
   const [pending, start] = useTransition();
+  // Counts changes, so a save that finishes after a newer one does not mark it as saved.
+  const revision = useRef(0);
 
-  const edited = <T,>(set: (value: T) => void) => (value: T) => { set(value); setDirty(true); setState({ status: "idle" }); };
+  const touch = () => { revision.current += 1; setDirty(true); setState({ status: "idle" }); };
+  const edited = <T,>(set: (value: T) => void) => (value: T) => { set(value); touch(); };
   // From the current scenes, not this render's: an upload can finish long after it began.
   const changeScene = (key: number, values: Partial<StoryScene>) => {
     setScenes((current) => current.map((scene) => (scene.key === key ? { ...scene, ...values } : scene)));
-    setDirty(true);
-    setState({ status: "idle" });
+    touch();
   };
   const attach = (key: number, slot: "visualId" | "audioId") => (file: SceneMedia | undefined) => {
     if (file) setMedia((current) => new Map(current).set(file.id, file));
     changeScene(key, { [slot]: file?.id });
   };
+  // The server has normally given the clip to the saved scene already; the open editor follows.
+  const generated = useSceneClips(episode.id, clips?.initial ?? [], (clip) => {
+    const file = clip.media;
+    if (!file) return;
+    setMedia((current) => new Map(current).set(file.id, file));
+    setScenes((current) => current.map((scene) => (scene.id === clip.sceneId && !scene.visualId ? { ...scene, visualId: file.id } : scene)));
+    revision.current += 1;
+    if (!clip.attached) setDirty(true);
+  });
   const countUpload = (busy: boolean) => setUploads((current) => current + (busy ? 1 : -1));
   const missing = scenes.findIndex((scene) => !scene.visualId);
   const blocked = uploads > 0 ? "Wait for the uploads to finish." : dirty ? "Save the episode first." : scenes.length === 0 ? "Add scenes first." : missing >= 0 ? `Add a picture or clip to scene ${missing + 1}.` : null;
   const addScene = () => edited(setScenes)([...scenes, { key: Math.max(-1, ...scenes.map((scene) => scene.key)) + 1, narration: "", onScreenText: "", visual: "", durationSeconds: 5, characterIds: [] }]);
 
   const save = () => start(async () => {
+    const saving = revision.current;
     try {
       const result = await saveEpisodeAction({
         episodeId: episode.id, title, summary, caption,
@@ -60,7 +76,7 @@ export function EpisodeEditor({ series, episode, reel }: Props) {
       });
       setState(result);
       if (result.status === "success") {
-        setDirty(false);
+        if (revision.current === saving) setDirty(false);
         setSavedScenes(scenes.length);
       }
     } catch {
@@ -99,6 +115,13 @@ export function EpisodeEditor({ series, episode, reel }: Props) {
         <SceneFile episodeId={episode.id} kind="visual" label="Picture or clip" media={scene.visualId ? media.get(scene.visualId) : undefined} onChange={attach(scene.key, "visualId")} onBusy={countUpload} />
         <SceneFile episodeId={episode.id} kind="audio" label="Voice-over (optional)" media={scene.audioId ? media.get(scene.audioId) : undefined} onChange={attach(scene.key, "audioId")} onBusy={countUpload} />
       </div>}
+      {reel && clips && !scene.visualId && <SceneClip
+        episodeId={episode.id} index={index} scene={scene} durations={clips.durations} clip={generated.clips.find((clip) => clip.sceneId === scene.id)}
+        blocked={dirty || pending ? "Save the episode first." : null} onBusy={countUpload} refresh={generated.refresh}
+        // Not an edit: the server has stored the ID already.
+        onIdentified={(id) => setScenes((current) => current.map((item) => (item.key === scene.key ? { ...item, id } : item)))}
+        onUse={attach(scene.key, "visualId")}
+      />}
       <details className="rounded-xl bg-canvas p-3 text-sm">
         <summary className="cursor-pointer font-medium">Video prompt for this scene</summary>
         <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5">{composeScenePrompt(series, scene)}</p>

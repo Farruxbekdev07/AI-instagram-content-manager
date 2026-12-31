@@ -4,10 +4,8 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { FormActionState } from "@/features/forms/action-state";
-import { AiBudgetError } from "@/server/ai/spending";
-import { cancelGeneration, JobError } from "@/server/jobs/service";
-import { logger } from "@/server/logger";
-import { startVideoGeneration, VideoRequestError } from "@/server/video-generation";
+import { cancelGeneration } from "@/server/jobs/service";
+import { startVideoGeneration, videoRequestFailure } from "@/server/video-generation";
 import { MAX_INPUT_IMAGE_BYTES } from "@/server/video-inputs";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 
@@ -37,10 +35,7 @@ export async function generateVideoAction(_previous: FormActionState, formData: 
     if (!result.dispatched) return { status: "success", message: "Your request is saved but has not been sent for generation yet. If it does not start within a few minutes, cancel it below and try again." };
     return { status: "success", message: "Video generation started. It usually takes a few minutes." };
   } catch (error) {
-    if (error instanceof VideoRequestError || error instanceof JobError) return { status: "error", message: error.message };
-    if (error instanceof AiBudgetError) return { status: "error", message: error.reason === "workspace_exhausted" ? "Your workspace reached its AI spending limit. Try again later. Nothing was charged." : "Video generation is temporarily unavailable. You were not charged." };
-    logger.error("video_generation_request_failed", error, { correlationId, workspaceId: workspace.id });
-    return { status: "error", message: `Video generation could not start. Reference: ${correlationId}.` };
+    return { status: "error", message: videoRequestFailure(error, { correlationId, workspaceId: workspace.id }) };
   }
 }
 

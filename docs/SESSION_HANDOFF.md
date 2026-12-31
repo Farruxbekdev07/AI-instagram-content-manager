@@ -4,6 +4,8 @@ Written 2026-12-31 from the repository, not from earlier reports. Each claim is 
 **[now]** checked while writing, **[earlier]** checked live in the previous session, **[unverified]** not checked.
 Re-check anything that can change (deploys, provider state, prices) before relying on it.
 
+**Update, 2026-12-31, later session:** scene clips are generated inside the episode (see [ARCHITECTURE](ARCHITECTURE.md#story-studio)). Tested against mocks only; not seen in a real browser or with fal.ai. No migration. **The worker changed:** until the user runs `npx trigger.dev@4.9.10 deploy --env staging`, a finished scene clip goes to the video library instead of its scene. Sections 2 to 9 describe the state before this change unless they say otherwise.
+
 ## 1. Overview, architecture, stack
 AI Instagram Video Studio for creators in Uzbekistan and Central Asia: idea → script → storyboard → video → export → publish. Flagship flow: **Story studio**, episodic animated Reel series from tales, legends or own ideas, with content in Uzbek, Russian or English.
 
@@ -43,6 +45,7 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | Scene voice-over upload | Done | [unverified]; covered by tests |
 | Reel assembly with subtitles | Done | Works, picture + clip, no voice-over [earlier] |
 | Video library: upload, preview, caption, download, delete | Done | Assembled Reel appears there [earlier]; direct upload [unverified] |
+| Scene clips from the storyboard | Done against mocks, needs a Trigger.dev deploy | Never run |
 | fal.ai video generation | Done against mocks | **Never run for real**; a real attempt got 403 from fal, testing postponed until funded |
 | Publish to Instagram | Review screen only; `getInstagramConnection` always returns null | Not built |
 | Copilot, AutoPilot, scheduling, analytics, payments | Not built | – |
@@ -115,9 +118,8 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 
 **Other open items**
 - Gemini 3.8 and 3.6 Flash prices double on **2027-01-01** to 1.50 input and 7.50 output per million tokens. If Railway or Trigger.dev still hold 0.75 and 3.75, spending is under-counted. Current values unknown.
-- Browser console errors seen on staging `/dashboard` (React #418 hydration, `parentNode` of null); cause not determined.
-- `README.md` still says the deadline defaults to 45000 with range 5000-50000; the code uses 100000 and 5000-110000.
-- `ROADMAP.md` still shows staging checks for uploads, Reel assembly and the Trigger.dev deploy as open. `REEL_DAILY_LIMIT` is missing from `.env.example`.
+- Browser console errors seen on staging `/dashboard` (React #418 hydration, `parentNode` of null); cause not determined. The page, its layout and the root layout render nothing that differs between server and browser, so the remaining suspects are Clerk's `UserButton` and browser extensions or page translation. Next step: reproduce in a clean browser profile.
+- `npm audit` lists 5 new advisories in development dependencies only (`npm audit --omit=dev`, the CI check, is clean).
 - Test data on staging: series "SINOV Reel", its two scene files and one video. Delete only if the user asks.
 - Content-Security-Policy is report-only until `CSP_ENFORCE=true`.
 
@@ -139,10 +141,10 @@ The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets an
 1. **User:** check `AI_MODEL_PRICES` in Railway and Trigger.dev against the 2027 prices.
 2. **Gemini:** ask the user before any new request. Retry once later; if it still returns 503, propose the fallback model from section 10 again. Then verify AI series, episodes, ideas and drafts.
 3. Verify a voice-over scene on staging; it needs no paid service.
-4. Fix the documentation drift in section 10 (README, ROADMAP, `.env.example`).
+4. **User:** deploy the Trigger.dev tasks (scene clips).
 5. Find the cause of the `/dashboard` console errors.
-6. Next product step: generate scene clips from the storyboard inside the episode. Build it against mocks until fal.ai is funded.
-7. When funded: one real fal.ai generation, including cancellation and the billed amount.
+6. Next product step: animate a scene's own picture (image to video), which keeps characters more consistent. Scene pictures go up to 15 MB, starting images only to 2 MB. Build it against mocks until fal.ai is funded.
+7. When funded: one real fal.ai generation, from a scene, including cancellation and the billed amount.
 8. Generated voice-over and background music.
 9. Start the Meta app and access review early, since it can take weeks; then connect and Publish Now.
 10. Before launch: schedule the cleanup route, enforce the CSP, add error monitoring, move Clerk off development keys, legal review, and define the production environment.

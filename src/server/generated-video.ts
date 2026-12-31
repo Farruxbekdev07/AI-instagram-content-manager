@@ -10,7 +10,7 @@ import { createPresignedObjectUrl, getObjectStorageConfig } from "./video-storag
 export const MAX_GENERATED_VIDEO_BYTES = 100 * 1024 * 1024;
 const TRANSFER_TIMEOUT_MS = 120_000;
 
-const fail = (correlationId: string, stage: string, retryable = false) =>
+export const outputFailure = (correlationId: string, stage: string, retryable = false) =>
   new AiProviderError({ message: "The generated video could not be saved.", correlationId, stage, retryable });
 
 /** Provider files are only taken from fal's own media hosts. */
@@ -24,23 +24,36 @@ export function isProviderMediaUrl(value: string): boolean {
 }
 
 export async function fetchGeneratedVideo(url: string, correlationId: string): Promise<Uint8Array> {
-  if (!isProviderMediaUrl(url)) throw fail(correlationId, "output_untrusted_url");
+  if (!isProviderMediaUrl(url)) throw outputFailure(correlationId, "output_untrusted_url");
   try {
     const response = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) });
-    if (!response.ok || !response.body) throw fail(correlationId, "output_download", response.status >= 500 || response.status === 429);
+    if (!response.ok || !response.body) throw outputFailure(correlationId, "output_download", response.status >= 500 || response.status === 429);
     const chunks: Uint8Array[] = [];
     let total = 0;
     for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
       total += chunk.byteLength;
-      if (total > MAX_GENERATED_VIDEO_BYTES) throw fail(correlationId, "output_too_large");
+      if (total > MAX_GENERATED_VIDEO_BYTES) throw outputFailure(correlationId, "output_too_large");
       chunks.push(chunk);
     }
     const bytes = Buffer.concat(chunks);
-    if (!matchesVideoSignature(bytes.subarray(0, 12), "video/mp4")) throw fail(correlationId, "output_not_mp4");
+    if (!matchesVideoSignature(bytes.subarray(0, 12), "video/mp4")) throw outputFailure(correlationId, "output_not_mp4");
     return bytes;
   } catch (error) {
     if (error instanceof AiProviderError) throw error;
-    throw fail(correlationId, "output_download", true);
+    throw outputFailure(correlationId, "output_download", true);
+  }
+}
+
+/** Writes a finished video to private storage; repeating it after a crash is harmless. */
+export async function putGeneratedVideo(storageKey: string, bytes: Uint8Array, correlationId: string): Promise<void> {
+  try {
+    const url = createPresignedObjectUrl(getObjectStorageConfig(), { key: storageKey, method: "PUT", contentType: "video/mp4", contentLength: bytes.byteLength, ifNoneMatch: true, expiresSeconds: 600 });
+    const response = await fetch(url, { method: "PUT", headers: { "content-type": "video/mp4", "if-none-match": "*" }, body: bytes as BodyInit, signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) });
+    // 412: an earlier attempt already wrote the object.
+    if (!response.ok && response.status !== 412) throw outputFailure(correlationId, "output_storage", true);
+  } catch (error) {
+    if (error instanceof AiProviderError) throw error;
+    throw outputFailure(correlationId, "output_storage", true);
   }
 }
 
@@ -56,20 +69,12 @@ export async function storeGeneratedVideo({ workspaceId, jobId, model, bytes, co
     .onConflictDoNothing({ target: videoAssets.id });
   const [asset] = await findVideoAsset(workspaceId, jobId);
   if (asset?.status === "uploaded") return { assetId: jobId };
-  if (asset?.status !== "pending") throw fail(correlationId, "output_discarded");
+  if (asset?.status !== "pending") throw outputFailure(correlationId, "output_discarded");
 
-  try {
-    const url = createPresignedObjectUrl(getObjectStorageConfig(), { key: storageKey, method: "PUT", contentType: "video/mp4", contentLength: bytes.byteLength, ifNoneMatch: true, expiresSeconds: 600 });
-    const response = await fetch(url, { method: "PUT", headers: { "content-type": "video/mp4", "if-none-match": "*" }, body: bytes as BodyInit, signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) });
-    // 412: an earlier attempt already wrote the object.
-    if (!response.ok && response.status !== 412) throw fail(correlationId, "output_storage", true);
-  } catch (error) {
-    if (error instanceof AiProviderError) throw error;
-    throw fail(correlationId, "output_storage", true);
-  }
+  await putGeneratedVideo(storageKey, bytes, correlationId);
   const [stored] = await getDb().update(videoAssets).set({ status: "uploaded", sizeBytes: bytes.byteLength })
     .where(and(eq(videoAssets.workspaceId, workspaceId), eq(videoAssets.id, jobId), eq(videoAssets.status, "pending")))
     .returning({ id: videoAssets.id });
-  if (!stored) throw fail(correlationId, "output_discarded");
+  if (!stored) throw outputFailure(correlationId, "output_discarded");
   return { assetId: jobId };
 }

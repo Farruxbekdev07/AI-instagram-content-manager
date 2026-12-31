@@ -81,7 +81,7 @@ export type AsyncOperations<I = unknown, O = unknown> = {
    * Copies a finished output (provider URLs expire) into our own storage and
    * returns what the job keeps. Must be safe to repeat for the same job.
    */
-  persist?(request: { workspaceId: string; jobId: string; model: string; output: O; correlationId: string }): Promise<unknown>;
+  persist?(request: { workspaceId: string; jobId: string; model: string; input: I; output: O; correlationId: string }): Promise<unknown>;
 };
 
 export type ProviderAdapter = {

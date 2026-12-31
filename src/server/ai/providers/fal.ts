@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { fetchGeneratedVideo, storeGeneratedVideo } from "../../generated-video";
 import { logger } from "../../logger";
+import { storeSceneClip } from "../../story-media";
 import { createPresignedObjectUrl, getObjectStorageConfig } from "../../video-storage";
 import { AiProviderError } from "../core/errors";
 import type { AsyncOperations, OperationState, ProviderAdapter } from "../core/types";
@@ -18,13 +19,17 @@ const IMAGE_URL_SECONDS = 2 * 60 * 60;
 
 export const INPUT_IMAGE_KEY = /^workspaces\/[0-9a-f-]{36}\/video-inputs\/[0-9a-f-]{36}\.(png|jpg|webp)$/;
 
+// Some endpoints cap characters, others UTF-8 bytes; Cyrillic is two bytes a letter.
+export const isPromptTooLong = (prompt: string) => prompt.length > 1500 || Buffer.byteLength(prompt) > 2000;
+
 const inputShape = z.object({
-  // Some endpoints cap characters, others UTF-8 bytes; Cyrillic is two bytes a letter.
-  prompt: z.string().trim().min(3).max(1500).refine((value) => Buffer.byteLength(value) <= 2000, "The prompt is too long."),
+  prompt: z.string().trim().min(3).refine((value) => !isPromptTooLong(value), "The prompt is too long."),
   durationSeconds: z.number().int(),
   aspectRatio: z.string(),
   resolution: z.string(),
   imageKey: z.string().regex(INPUT_IMAGE_KEY).optional(),
+  /** The storyboard scene the clip is for; without it the video goes to the library. Never sent to fal. */
+  scene: z.object({ episodeId: z.uuid(), sceneId: z.uuid() }).strict().optional(),
 }).strict();
 export type VideoInput = z.infer<typeof inputShape>;
 
@@ -178,8 +183,9 @@ const operations: AsyncOperations<VideoInput, { videoUrl: string }> = {
     throw httpFailure(correlationId, response.status);
   },
 
-  async persist({ workspaceId, jobId, model, output, correlationId }) {
+  async persist({ workspaceId, jobId, model, input, output, correlationId }) {
     const bytes = await fetchGeneratedVideo(output.videoUrl, correlationId);
+    if (input.scene) return storeSceneClip({ workspaceId, jobId, ...input.scene, bytes, correlationId });
     return storeGeneratedVideo({ workspaceId, jobId, model, bytes, correlationId });
   },
 };

@@ -56,6 +56,8 @@ M1 does not call AI or Meta, upload files, or run background jobs. `generation_r
 
 `src/features/stories` and `src/server/story-repository.ts`. Two text tasks (`story_series`, `story_episode`) go through the same quota, budget and idempotency path as other generation. Scene video prompts are not stored: they are composed from the series style, the appearance of the characters in the scene and the scene description, so editing a character updates every episode. It needs no video provider.
 
+**Scene clips.** `src/server/scene-clips.ts` generates a clip for a scene without a file, as an ordinary `video_generation` job whose input also names the episode and the scene. The prompt is the composed scene prompt, always 9:16, 720p when offered, with the shortest offered duration that fills the scene (or the longest there is; Reel assembly then holds the last frame). A scene gets an `id` in the `scenes` JSON at its first request, so the clip finds it after edits. The worker stores the result as a `story_media` row with the job's ID, not in the video library, and attaches it only if the scene is still empty. The job key counts the scene's earlier jobs, so simultaneous clicks pay once. Deleting a series cancels its unfinished clips. The editor polls `GET /api/stories/:episodeId/clips`.
+
 **Reel assembly.** The user attaches a picture or clip and an optional voice-over to each scene (`src/server/story-media.ts`: presigned upload to private storage, then a size and signature check). `src/server/reels/service.ts` records a `reel_renders` row with a snapshot of the storyboard and dispatches the Trigger.dev task `reel-render`, which runs FFmpeg (`src/server/reels/compose.ts`): one 1080x1920, 30 fps segment per scene with burnt-in subtitles, then a join without re-encoding the picture. The result is stored as an ordinary private video whose ID is the render's ID. A scene lasts as long as planned or as its voice-over, whichever is longer; a Reel is at most 180 seconds. No AI provider is involved, so AI budgets do not apply; `REEL_DAILY_LIMIT` and one active Reel per workspace bound the worker cost. FFmpeg and the Noto Sans font are added to the worker image in `trigger.config.ts`.
 
 Scene files no scene uses are deleted after two days by the cleanup cron, as are abandoned uploads and files of deleted series.
@@ -131,7 +133,7 @@ Implement `ProviderAdapter.operations` (input schema, `maxUnits`, `start`, `chec
 |---|---|
 | `ai/video-config.ts` | Endpoint IDs and accepted settings from the environment; no built-in model |
 | `ai/providers/fal.ts` | Queue REST API: submit, status, result, cancel. The key is only sent to `queue.fal.run` |
-| `generated-video.ts` | Downloads the output from `*.fal.media` only, checks it is an MP4 up to 100 MB, stores it under the workspace and adds it to the video library |
+| `generated-video.ts` | Downloads the output from `*.fal.media` only, checks it is an MP4 up to 100 MB, stores it under the workspace and adds it to the video library (clips of storyboard scenes go to `story-media.ts` instead) |
 | `video-generation.ts` | Availability, request checks, what the browser may see |
 | `video-inputs.ts` | Optional starting image: private bucket, short-lived signed URL for fal, deleted when the job ends |
 

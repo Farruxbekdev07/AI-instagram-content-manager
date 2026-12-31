@@ -33,7 +33,7 @@ Use UUID primary keys, UTC timestamps, and workspace ownership. The M1 source of
 
 `drizzle/0006_story_studio.sql` adds **story_series** (source, language, visual style, character list) and **story_episodes** (number, summary, scenes, caption, hashtags). Both belong to a workspace; a composite foreign key ties an episode to a series of the same workspace. The migration only adds tables and must be applied before Story studio can be used.
 
-`drizzle/0007_reel_assembly.sql` adds **story_media** (one row per scene file in private storage; it outlives its episode so cleanup can still find the object) and **reel_renders** (one assembly of an episode: status, storyboard snapshot, error category). A partial unique index allows one unfinished Reel per workspace. Scenes refer to files by `visualId` and `audioId` inside the `scenes` JSON.
+`drizzle/0007_reel_assembly.sql` adds **story_media** (one row per scene file in private storage; it outlives its episode so cleanup can still find the object) and **reel_renders** (one assembly of an episode: status, storyboard snapshot, error category). A partial unique index allows one unfinished Reel per workspace. Scenes refer to files by `visualId` and `audioId` inside the `scenes` JSON; an optional `id` ties a scene to its generated clips. Generated clips are `story_media` rows with the ID of their job.
 
 The ledger tables have no foreign keys, so records survive an account purge. The migration only adds tables. Until it is applied the app runs without account deletion and write limits, and a configured AI budget blocks generation.
 

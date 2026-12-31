@@ -27,7 +27,7 @@ export type CreatorAudience = { description: string; painPoints: string[] };
 export type DraftBody = { text: string };
 /** `appearance` is in English: it is pasted into image and video prompts. */
 export type StoryCharacter = { id: string; name: string; role: string; appearance: string };
-export type StoryScene = { narration: string; onScreenText: string; visual: string; durationSeconds: number; characterIds: string[]; /** `story_media` rows of the same episode. */ visualId?: string; audioId?: string };
+export type StoryScene = { /** Set once a clip is requested, so the clip finds its scene after edits. */ id?: string; narration: string; onScreenText: string; visual: string; durationSeconds: number; characterIds: string[]; /** `story_media` rows of the same episode. */ visualId?: string; audioId?: string };
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () =>

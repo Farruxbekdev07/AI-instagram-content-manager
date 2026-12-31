@@ -6,14 +6,16 @@ Priorities for the AI Instagram Video Studio MVP, in order.
 - [x] Idea generation: tolerant output validation, thinking budget, clear errors
 - [x] Video upload explains missing configuration; preview, download, delete
 - [x] Publish to Instagram review screen, Download and Edit on every completed video
-- [ ] Verify idea generation and uploads with the real staging services
+- [ ] Verify idea generation and direct video upload with the real staging services (scene file uploads work)
 
 ## M1 — Script and Storyboard Studio
 - [x] Story studio: episodic series from a tale, legend, literary work or own idea; character bible; editable storyboard per episode; scene video prompts; script and subtitle export
 - [ ] Verify story generation with a real Gemini key in staging (needs migration `0006`)
 - [x] Attach a picture or clip and a voice-over to every scene and join them into one Reel with subtitles
-- [ ] Verify Reel assembly in staging (needs migration `0007`, a Trigger.dev deploy and bucket CORS)
-- [ ] Generate scene clips from the storyboard without leaving the episode
+- [x] Verify Reel assembly in staging: a picture and a clip with subtitles
+- [ ] Verify a scene with a voice-over in staging
+- [x] Generate scene clips from the storyboard without leaving the episode (tested against mocks)
+- [ ] Animate a scene's own picture (image to video)
 - [ ] Generated voice-over, and background music
 
 ## M2 — Video generation
@@ -50,7 +52,7 @@ The sections below are the engineering checklists behind these milestones.
 
 ## P1 — Durable jobs (after P0)
 - [x] Job table, runner, Trigger.dev tasks, idempotency, cancellation, billing settlement
-- [ ] Create the Trigger.dev project, set its variables and deploy the tasks
+- [x] Create the Trigger.dev project, set its variables and deploy the tasks (staging)
 - [x] First real asynchronous provider adapter, with output storage
 - [ ] Provider webhooks and invoice reconciliation
 

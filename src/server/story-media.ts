@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { and, count, eq, inArray, sql } from "drizzle-orm";
 import { MEDIA_TYPES, type MediaType, type SceneMedia } from "@/features/stories/media-types";
 import { getDb } from "./db/client";
-import { storyMedia, type StoryScene } from "./db/schema";
+import { storyEpisodes, storyMedia, type StoryScene } from "./db/schema";
+import { outputFailure, putGeneratedVideo } from "./generated-video";
 import { logger } from "./logger";
 import { getEpisode } from "./story-repository";
 import { matchesVideoSignature } from "./video-format";
@@ -65,6 +66,39 @@ export async function completeStoryMedia(workspaceId: string, mediaId: string): 
   if (!matchesMediaSignature(bytes, media.contentType as MediaType)) return null;
   const [stored] = await getDb().update(storyMedia).set({ status: "uploaded" }).where(and(inWorkspace(workspaceId, mediaId), eq(storyMedia.status, "pending"))).returning();
   return stored ? { id: stored.id, kind: stored.kind, contentType: stored.contentType } : null;
+}
+
+export async function isStoryMediaFull(workspaceId: string): Promise<boolean> {
+  const [stored] = await getDb().select({ bytes: sql<string>`coalesce(sum(${storyMedia.sizeBytes}), 0)` }).from(storyMedia).where(eq(storyMedia.workspaceId, workspaceId));
+  return Number(stored.bytes) >= STORY_MEDIA_LIMIT_BYTES;
+}
+
+/**
+ * Keeps a generated clip as a file of its episode and gives it to its scene,
+ * unless the scene got another file meanwhile. The file has the job's ID, so
+ * repeating this after a crash stores it once.
+ */
+export async function storeSceneClip({ workspaceId, jobId, episodeId, sceneId, bytes, correlationId }: { workspaceId: string; jobId: string; episodeId: string; sceneId: string; bytes: Uint8Array; correlationId: string }): Promise<{ mediaId: string }> {
+  const storageKey = `workspaces/${workspaceId}/story-media/${jobId}.mp4`;
+  const episode = and(eq(storyEpisodes.workspaceId, workspaceId), eq(storyEpisodes.id, episodeId));
+  const media = await getDb().transaction(async (tx) => {
+    // Locked, so the episode cannot be deleted before the row that refers to it exists.
+    const [found] = await tx.select({ id: storyEpisodes.id }).from(storyEpisodes).where(episode).for("share");
+    if (found) await tx.insert(storyMedia).values({ id: jobId, workspaceId, episodeId, kind: "visual", storageKey, contentType: "video/mp4", sizeBytes: bytes.byteLength }).onConflictDoNothing({ target: storyMedia.id });
+    return (await tx.select({ status: storyMedia.status }).from(storyMedia).where(inWorkspace(workspaceId, jobId)))[0];
+  });
+  if (media?.status === "uploaded") return { mediaId: jobId };
+  if (media?.status !== "pending") throw outputFailure(correlationId, "output_discarded");
+
+  await putGeneratedVideo(storageKey, bytes, correlationId);
+  await getDb().transaction(async (tx) => {
+    const [current] = await tx.select({ scenes: storyEpisodes.scenes }).from(storyEpisodes).where(episode).for("update");
+    const [stored] = await tx.update(storyMedia).set({ status: "uploaded", sizeBytes: bytes.byteLength }).where(and(inWorkspace(workspaceId, jobId), eq(storyMedia.status, "pending"))).returning({ id: storyMedia.id });
+    if (!stored) throw outputFailure(correlationId, "output_discarded");
+    if (!current?.scenes.some((scene) => scene.id === sceneId && !scene.visualId)) return;
+    await tx.update(storyEpisodes).set({ scenes: current.scenes.map((scene) => (scene.id === sceneId && !scene.visualId ? { ...scene, visualId: jobId } : scene)) }).where(episode);
+  });
+  return { mediaId: jobId };
 }
 
 export async function listEpisodeMedia(workspaceId: string, episodeId: string): Promise<SceneMedia[]> {

@@ -17,7 +17,7 @@ Use UUID primary keys, UTC timestamps, and workspace ownership. The M1 source of
 ## M2 additions
 - Ideas store angle, outline, call to action, rationale, and optional generation run.
 - Drafts can reference the generation run that seeded them.
-- `video_assets` belongs to one workspace and has a unique storage key. Status begins at `pending`, then advances to `uploaded`; `processing`, `ready`, and `failed` are reserved for a future worker.
+- `video_assets` belongs to one workspace and has a unique storage key. Status begins at `pending`, then advances to `uploaded`. `processing` is a trimmed copy being made, and `failed` one that could not be made or a file being removed; `ready` is unused.
 - Apply `drizzle/0001_rainy_magneto.sql` to the development database before using M2 generation or video pages.
 
 `video_assets` rows being removed have `status = failed` and `processing_error` set to `user_requested_deletion` or `expired_pending_upload_cleanup`; no migration was needed for deletion.

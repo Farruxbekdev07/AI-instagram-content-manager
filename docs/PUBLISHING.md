@@ -71,7 +71,7 @@ Instagram API with Instagram Login, `v27.0`, read on 2027-01-01 in Meta's docume
 
 Only a real account can answer:
 - whether Meta's downloader accepts a signed storage address;
-- whether it accepts our files: its page says "no edit lists", and FFmpeg normally writes one;
+- whether it accepts our Reels: its page says "no edit lists", and FFmpeg normally writes one. If not, a copy saved with Trim has none;
 - what a refused token looks like: code 190 is documented for the Graph API, not on Instagram's own page;
 - whether the AI label applies to Reels: the page does not name a media type.
 

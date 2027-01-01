@@ -38,8 +38,11 @@ export function contentFingerprint(asset: Asset): string {
   return createHash("sha256").update(JSON.stringify([asset.id, asset.storageKey, asset.sizeBytes, composeCaption(readVideoPost(asset.metadata))])).digest("hex");
 }
 
-/** Videos made here by a model. What people upload is theirs to declare. */
-export const madeWithAi = (asset: Pick<Asset, "metadata">) => ["generation", "reel"].includes(String((asset.metadata as { source?: unknown } | null)?.source));
+/** Videos made here by a model, and trimmed copies of them. What people upload is theirs to declare. */
+export function madeWithAi(asset: Pick<Asset, "metadata">): boolean {
+  const metadata = (asset.metadata ?? {}) as { source?: unknown; madeWithAi?: unknown };
+  return metadata.source === "generation" || metadata.source === "reel" || metadata.madeWithAi === true;
+}
 
 const owned = (workspaceId: string, id: string) => and(eq(publications.id, id), eq(publications.workspaceId, workspaceId));
 

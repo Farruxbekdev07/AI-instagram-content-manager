@@ -22,6 +22,18 @@ export const triggerQueue: JobQueue = {
   },
 };
 
+export type VideoEditQueue = Omit<ReelQueue, "cancel">;
+
+export const videoEditQueue: VideoEditQueue = {
+  isConfigured: triggerQueue.isConfigured,
+  async dispatch({ id, workspaceId }) {
+    const { idempotencyKeys, tasks } = await import("@trigger.dev/sdk");
+    const idempotencyKey = await idempotencyKeys.create(`video-edit:${id}`, { scope: "global" });
+    const handle = await tasks.trigger("video-edit", { assetId: id, workspaceId }, { idempotencyKey, tags: [`video_${id}`] });
+    return handle.id;
+  },
+};
+
 export type PublicationQueue = ReelQueue;
 
 export const publicationQueue: PublicationQueue = {

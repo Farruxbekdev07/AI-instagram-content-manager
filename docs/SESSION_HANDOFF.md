@@ -51,7 +51,8 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | Copilot, AutoPilot, scheduling, analytics, payments | Not built | – |
 | Generated voice-over (Gemini TTS) | Done against mocks | Hidden until its price is set; never run |
 | Background music in Reels | Done, real FFmpeg locally | Never run on staging |
-| Free-form editing | Not built | – |
+| Trim a video, save it as MP4 | Done, real FFmpeg locally | Never run on staging |
+| Free-form editing (reorder, join, overlays) | Not built | – |
 
 ## 4. Recent work and decisions
 - `92187f7` Reel assembly (tables, uploads, FFmpeg worker, UI, cleanup).
@@ -87,7 +88,7 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 
 ## 7. Trigger.dev
 - `trigger.config.ts`: project from `TRIGGER_PROJECT_REF`, `react-server` condition, build extensions `ffmpeg()` and `fonts-noto-core`.
-- Tasks: `ai-generation-job` (3 per workspace, 5 attempts), `ai-job-reconciliation` (every 5 minutes), `reel-render` (`medium-1x`, 2 at once across all workspaces, 25 minutes, 2 attempts).
+- Tasks: `ai-generation-job` (3 per workspace, 5 attempts), `ai-job-reconciliation` (every 5 minutes), `file-cleanup` (hourly), `instagram-publish`, `instagram-token-refresh` (daily), `video-edit` (`medium-1x`, 2 at once), `reel-render` (`medium-1x`, 2 at once across all workspaces, 25 minutes, 2 attempts).
 - `reel-render` completed a real run from the staging site (21 seconds) [earlier].
 - **The staging site uses the Trigger.dev environment named `prod`.** The project is on the Free plan, which has no staging environment; job IDs shown on the staging site appear among the `prod` runs (read in the dashboard, 2027-01-01).
 - Every push of `feat/mvp-foundation` deploys the tasks there through the GitHub integration (Project settings, Integrations, Production tracking branch). Without it the staging worker is updated only by `npx trigger.dev@4.9.10 deploy`, not by `--env staging`.

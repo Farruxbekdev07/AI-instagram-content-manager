@@ -66,6 +66,9 @@ A scene with a picture is animated through the image endpoint (`FAL_VIDEO_IMAGE_
 
 Scene files no scene uses are deleted two days after their last change by the cleanup cron (the music of an episode's latest Reel is kept), as are abandoned uploads and files of deleted series.
 
+## Video trimming
+`src/server/video-edit.ts` makes a trimmed copy; the original never changes. The new `video_assets` row, with status `processing`, is itself the job: `metadata.edit` names the source and the range, and the size reserved counts against the quota. The Trigger.dev task `video-edit` encodes it again with FFmpeg (`src/server/reels/trim.ts`): an exact cut, H.264 and AAC, 30 fps, at most 1920 pixels a side and 180 seconds, without an edit list. One at a time per workspace; deleting the row cancels it. HDR recordings are not converted specially, so their colors can look paler.
+
 ## Video deletion and cleanup
 `DELETE /api/videos/:assetId` first marks the row (scoped to the workspace), which blocks completion and download, then removes the object. A signed upload URL lasts five minutes and an upload started just before expiry can finish later, so a row younger than one hour is kept and still counts against the quota. Cleanup removes the object again and then the row. Failed object deletions are retried the same way. With bucket versioning enabled a delete only adds a marker, so versioning must be off or paired with a lifecycle rule.
 

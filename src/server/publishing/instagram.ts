@@ -113,7 +113,7 @@ export const refreshToken = async (token: string) => longLived(await call(`${GRA
 /** Problems to show before anything is sent; empty means acceptable. */
 export function checkInstagramContent({ caption, media }: PublicationContent): string[] {
   return [
-    ...(["video/mp4", "video/quicktime"].includes(media.contentType) ? [] : ["Instagram accepts only MP4 and MOV videos."]),
+    ...(["video/mp4", "video/quicktime"].includes(media.contentType) ? [] : ["Instagram accepts only MP4 and MOV videos. Use Edit to save an MP4 copy."]),
     ...(media.sizeBytes > MAX_VIDEO_BYTES ? ["Instagram accepts videos up to 300 MB."] : []),
     ...(caption.length > MAX_CAPTION_LENGTH ? [`Shorten the caption to ${MAX_CAPTION_LENGTH} characters.`] : []),
     ...((caption.match(/(^|\s)@[\w.]+/g)?.length ?? 0) > 20 ? ["Instagram accepts at most 20 @ mentions."] : []),

@@ -1,7 +1,7 @@
-import { execFile } from "node:child_process";
 import { stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { isClip, MAX_REEL_SECONDS, MUSIC_LEVELS, type MusicLevel } from "@/features/stories/media-types";
+import { mediaInput, probe, runTool } from "./ffmpeg";
 import { REEL_FPS, REEL_HEIGHT, REEL_WIDTH, ReelError } from "./format";
 import { sceneSubtitles } from "./subtitles";
 
@@ -18,53 +18,19 @@ export type ComposeMusic = { file: string; contentType: string; level: MusicLeve
 
 const SAMPLE_RATE = 48_000;
 const PCM_BYTES_PER_SECOND = SAMPLE_RATE * 2 * 2;
-const STEP_TIMEOUT_MS = 10 * 60_000;
 const MAX_SOURCE_PIXELS = 50_000_000;
 /** A pause after the voice, so scenes do not run into each other. */
 const VOICE_TAIL_SECONDS = 0.3;
 const MUSIC_FADE_SECONDS = 1.5;
-
-/** The reader is fixed by the verified type, so a file cannot pose as a playlist that opens others. */
-const DEMUXERS: Record<string, string> = {
-  "image/jpeg": "image2", "image/png": "image2", "image/webp": "image2",
-  "video/mp4": "mov", "video/quicktime": "mov", "video/webm": "matroska",
-  "audio/mpeg": "mp3", "audio/mp4": "mov", "audio/wav": "wav", "audio/ogg": "ogg",
-};
-const input = (media: { file: string; contentType: string }) => ["-protocol_whitelist", "file", "-f", DEMUXERS[media.contentType], "-i", media.file];
-
-/** User files are opened by these programs, so they get no secrets in their environment. */
-function toolEnvironment(): NodeJS.ProcessEnv {
-  const names = ["PATH", "Path", "HOME", "TMPDIR", "TEMP", "TMP", "SystemRoot", "windir", "LOCALAPPDATA", "LD_LIBRARY_PATH", "FONTCONFIG_FILE", "FONTCONFIG_PATH"];
-  return Object.fromEntries(names.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))) as NodeJS.ProcessEnv;
-}
-
-function run(tool: "ffmpeg" | "ffprobe", args: string[], cwd: string): Promise<string> {
-  const command = (tool === "ffmpeg" ? process.env.FFMPEG_PATH : process.env.FFPROBE_PATH) || tool;
-  return new Promise((resolve, reject) => {
-    execFile(command, ["-hide_banner", "-v", "error", ...args], { cwd, env: toolEnvironment(), timeout: STEP_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
-      if (!error) return resolve(stdout);
-      // Not installed, killed or out of time: the server's problem, not the file's.
-      if (typeof error.code !== "number") return reject(Object.assign(new Error(`${tool} could not run.`), { code: error.code ?? "KILLED" }));
-      reject(new ReelError("tool_rejected"));
-    });
-  });
-}
 
 /** Says which scene's file could not be read. */
 const blame = (category: string) => (error: unknown): never => {
   throw error instanceof ReelError ? new ReelError(category) : error;
 };
 
-async function probe(media: { file: string; contentType: string }, dir: string) {
-  const output = await run("ffprobe", ["-show_entries", "stream=codec_type,width,height", "-of", "json", ...input(media)], dir);
-  const streams = (JSON.parse(output) as { streams?: { codec_type?: string; width?: number; height?: number }[] }).streams ?? [];
-  const picture = streams.find((stream) => stream.codec_type === "video");
-  return { pixels: (picture?.width ?? 0) * (picture?.height ?? 0), hasAudio: streams.some((stream) => stream.codec_type === "audio") };
-}
-
 /** Decodes a sound completely, which measures it even when its header is wrong. */
 async function decodeSound(audio: { file: string; contentType: string }, target: string, dir: string): Promise<number> {
-  await run("ffmpeg", ["-nostdin", "-y", ...input(audio), "-map", "0:a:0", "-t", String(MAX_REEL_SECONDS + 1), "-ar", String(SAMPLE_RATE), "-ac", "2", "-f", "s16le", target], dir);
+  await runTool("ffmpeg", ["-nostdin", "-y", ...mediaInput(audio), "-map", "0:a:0", "-t", String(MAX_REEL_SECONDS + 1), "-ar", String(SAMPLE_RATE), "-ac", "2", "-f", "s16le", target], dir);
   const seconds = (await stat(path.join(dir, target))).size / PCM_BYTES_PER_SECOND;
   if (!seconds) throw new ReelError("empty_audio");
   return seconds;
@@ -123,8 +89,8 @@ export async function composeReel(scenes: ComposeScene[], { dir, subtitles, musi
       ? ["-f", "s16le", "-ar", String(SAMPLE_RATE), "-ac", "2", "-i", voice]
       : clipSound ? [] : ["-f", "lavfi", "-i", `anullsrc=r=${SAMPLE_RATE}:cl=stereo`];
     const part = `part${index}.mkv`;
-    await run("ffmpeg", [
-      "-nostdin", "-y", ...input(scene.visual), ...sound,
+    await runTool("ffmpeg", [
+      "-nostdin", "-y", ...mediaInput(scene.visual), ...sound,
       "-map", "0:v:0", "-map", clipSound ? "0:a:0" : "1:a:0", "-vf", filters.join(","), "-af", "apad", "-t", String(length),
       "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-maxrate", "4M", "-bufsize", "8M", "-r", String(REEL_FPS),
       "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
@@ -134,7 +100,7 @@ export async function composeReel(scenes: ComposeScene[], { dir, subtitles, musi
     parts.push(part);
   }
   await writeFile(path.join(dir, "parts.txt"), parts.map((part) => `file '${part}'\n`).join(""), "utf8");
-  await run("ffmpeg", ["-nostdin", "-y", "-f", "concat", "-safe", "1", "-i", "parts.txt",
+  await runTool("ffmpeg", ["-nostdin", "-y", "-f", "concat", "-safe", "1", "-i", "parts.txt",
     ...(music ? ["-stream_loop", "-1", "-f", "s16le", "-ar", String(SAMPLE_RATE), "-ac", "2", "-i", "music.pcm", "-filter_complex", mixMusic(music.level, seconds), "-map", "0:v:0", "-map", "[mixed]"] : []),
     "-map_metadata", "-1", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "reel.mp4"], dir);
   return { file: "reel.mp4", seconds };

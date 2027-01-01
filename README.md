@@ -10,7 +10,7 @@
 - Reel assembly: attach a picture or clip and a voice-over to each scene and join them into one vertical video with subtitles (needs private storage and Trigger.dev)
 - Private video library (upload, preview, caption and hashtags, download, delete)
 
-Planned and **not implemented**: free-form video editing, generated music, scheduled publishing, Copilot and AutoPilot, analytics, payments. Posting Reels to Instagram is built but needs a Meta app ([setup](docs/PUBLISHING.md#setting-it-up)). See [docs/ROADMAP.md](docs/ROADMAP.md).
+Planned and **not implemented**: video editing beyond trimming, generated music, scheduled publishing, Copilot and AutoPilot, analytics, payments. Posting Reels to Instagram is built but needs a Meta app ([setup](docs/PUBLISHING.md#setting-it-up)). See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Run locally
 Requirements: Node.js 20.9+ and npm.

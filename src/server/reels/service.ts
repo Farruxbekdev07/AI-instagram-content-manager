@@ -125,7 +125,7 @@ export async function listReels(workspaceId: string, episodeId: string, limit = 
   });
 }
 
-async function download(media: StoryMedia, target: string) {
+export async function download(media: Pick<StoryMedia, "storageKey" | "sizeBytes">, target: string) {
   const url = createPresignedObjectUrl(getObjectStorageConfig(), { key: media.storageKey, method: "GET", expiresSeconds: 600 });
   const response = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(120_000) });
   if (response.status === 404) throw new ReelError("media_missing");

@@ -22,7 +22,7 @@ Priorities for the AI Instagram Video Studio MVP, in order.
 ## M2 — Video generation
 - [x] First real provider behind the job foundation, output copied to private storage (fal.ai; tested against mocks)
 - [ ] Verify one real fal.ai generation in staging, including cancellation and the billed amount
-- [ ] Basic edit and export
+- [x] Basic edit and export: trim, and save any uploaded video as an MP4 (tested locally with FFmpeg)
 
 ## M3 — Publish to Instagram (optional module, [design](PUBLISHING.md))
 - [ ] Meta app, access review and feasibility check (start early: it can take weeks)

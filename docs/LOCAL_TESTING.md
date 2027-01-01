@@ -28,6 +28,7 @@ Without a database or FFmpeg the tests that need them are skipped, not failed: r
 | Scene clips and animated pictures | PostgreSQL, job runner | fal.ai, storage, Trigger.dev |
 | Generated voice-over | PostgreSQL, job runner | Gemini TTS, storage, Trigger.dev |
 | Reel assembly: subtitles, voices, background music | FFmpeg | – |
+| Trimming and conversion to MP4 | FFmpeg, PostgreSQL | Storage, Trigger.dev |
 | Reel requests, uploads, scheduled cleanup, cancellation | PostgreSQL | Storage, Trigger.dev |
 | Instagram connection, Publish Now, token renewal | PostgreSQL | Instagram, storage, Trigger.dev |
 | Editor, Reel and publish panel behaviour | React in jsdom | Server actions |
@@ -40,6 +41,7 @@ Nothing below has been checked. Do these in order once Railway deploys again; th
 1. The latest commit is the one running, `/api/health` answers `ok`, and the episode page loads without console errors.
 2. The narrator list and "Generate voice-over" appear. On 2027-01-01 they did not, after the user had set the price: the running app did not see a `gemini-3.8-flash-tts` price. A variable change takes effect only with a new deployment.
 3. Background music: upload a file, create a Reel, listen to all three volumes with a real voice, and check that the next visit remembers the music.
+   Also trim a real phone video (MOV) and a WebM, and check the cut, the sound and the colors.
 4. **Paid:** one voice-over. Judge the Uzbek pronunciation (o‘, g‘, q, h) and compare the billed tokens with the ledger. Also shows whether `GEMINI_API_KEY` is set in Trigger.dev.
 5. **Paid:** one Gemini text request, which failed with 503 on 2026-12-31.
 6. **Paid, when fal.ai is funded:** one clip from a scene's picture, with the two open questions in [SESSION_HANDOFF](SESSION_HANDOFF.md), section 12.

@@ -1,16 +1,16 @@
 # Product requirements
 
-**Status:** AI Instagram Video Studio · updated 2026-12-28. Goals are in [PRODUCT_VISION.md](PRODUCT_VISION.md).
+**Status:** AI Instagram Video Studio · updated 2027-01-01. Goals are in [PRODUCT_VISION.md](PRODUCT_VISION.md).
 
 ## MVP workflow
 | Step | Requirement | Today |
 |---|---|---|
 | Idea Studio | AI suggestions from the creator profile or a topic, or hand-written; save, edit, delete; history | Available |
-| Script Studio | Turn an idea into an editable Reel script with revisions | Partly: drafts can generate a Reel script as text |
-| Storyboard Studio | Ordered scenes with visual, voiceover, on-screen text and duration; editable | Not built |
-| Video generation | Durable job from a storyboard; real provider only; visible status, cost and errors | Job foundation only; no provider |
+| Script Studio | Turn an idea into an editable Reel script with revisions | Available: drafts for one video, Story studio for a series |
+| Storyboard Studio | Ordered scenes with visual, voiceover, on-screen text and duration; editable | Available in Story studio |
+| Video generation | Durable job from a storyboard; real provider only; visible status, cost and errors | Reel assembly works; clips through fal.ai are built but never run for real |
 | Upload | Verified upload to private storage, preview, library, delete | Available where storage is configured |
-| Edit | Title, caption, hashtags; later trim and reorder | Post details only |
+| Edit | Title, caption, hashtags, trim; later reorder | Post details and trim |
 | Export | Download the file | Available |
 | Publish | Optional module, see below | Publish Now for Reels, never used with a real account |
 

@@ -12,6 +12,7 @@ export const RATE_LIMITS = {
   videoGenerations: { max: 10, windowMs: tenMinutes },
   voiceGenerations: { max: 30, windowMs: tenMinutes },
   storyWrites: { max: 60, windowMs: tenMinutes },
+  publications: { max: 10, windowMs: tenMinutes },
   storyUploads: { max: 60, windowMs: tenMinutes },
 } as const;
 

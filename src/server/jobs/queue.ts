@@ -22,6 +22,19 @@ export const triggerQueue: JobQueue = {
   },
 };
 
+export type PublicationQueue = ReelQueue;
+
+export const publicationQueue: PublicationQueue = {
+  isConfigured: triggerQueue.isConfigured,
+  cancel: triggerQueue.cancel,
+  async dispatch({ id, workspaceId }) {
+    const { idempotencyKeys, tasks } = await import("@trigger.dev/sdk");
+    const idempotencyKey = await idempotencyKeys.create(`publication:${id}`, { scope: "global" });
+    const handle = await tasks.trigger("instagram-publish", { publicationId: id, workspaceId }, { idempotencyKey, tags: [`publication_${id}`] });
+    return handle.id;
+  },
+};
+
 export type ReelQueue = Omit<JobQueue, "dispatch"> & { dispatch(render: { id: string; workspaceId: string }): Promise<string> };
 
 export const reelQueue: ReelQueue = {

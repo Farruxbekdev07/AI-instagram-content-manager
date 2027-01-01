@@ -57,6 +57,13 @@
       "when": 1798625381535,
       "tag": "0007_reel_assembly",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798812880728,
+      "tag": "0008_instagram_publishing",
+      "breakpoints": true
     }
   ]
 }

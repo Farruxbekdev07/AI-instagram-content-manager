@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
-  bigint, doublePrecision, numeric,
+  bigint, boolean, doublePrecision, numeric,
   check,
   foreignKey,
   index,
@@ -488,6 +488,85 @@ export const reelRenders = pgTable(
   ],
 );
 
+/** A connected profile. Kept after disconnecting, without its token, because publications refer to it. */
+export const socialAccounts = pgTable(
+  "social_accounts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    platform: text("platform").$type<"instagram">().notNull(),
+    platformAccountId: text("platform_account_id").notNull(),
+    username: text("username").notNull(),
+    status: text("status").$type<"active" | "expired" | "revoked">().notNull().default("active"),
+    scopes: jsonb("scopes").$type<string[]>().notNull(),
+    /** Encrypted with a key that is not in the database. */
+    tokenCiphertext: text("token_ciphertext"),
+    tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }),
+    tokenRefreshedAt: timestamp("token_refreshed_at", { withTimezone: true }),
+    connectedBy: uuid("connected_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("social_accounts_platform_account_uq").on(table.workspaceId, table.platform, table.platformAccountId),
+    // One connected account per platform for now.
+    uniqueIndex("social_accounts_connected_uq").on(table.workspaceId, table.platform).where(sql`${table.status} <> 'revoked'`),
+    check("social_accounts_status_valid", sql`${table.status} in ('active', 'expired', 'revoked')`),
+    check("social_accounts_revoked_without_token", sql`${table.status} <> 'revoked' or ${table.tokenCiphertext} is null`),
+  ],
+);
+
+/** One attempt to make a video public, with the permission it rests on. */
+export const publications = pgTable(
+  "publications",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id").notNull().references(() => socialAccounts.id, { onDelete: "cascade" }),
+    videoAssetId: uuid("video_asset_id").references(() => videoAssets.id, { onDelete: "set null" }),
+    caption: text("caption").notNull(),
+    aiLabel: boolean("ai_label").notNull(),
+    /** Identifies the exact video and caption the person saw. */
+    fingerprint: text("fingerprint").notNull(),
+    /** Who pressed Publish Now. */
+    authorizedBy: uuid("authorized_by").references(() => users.id, { onDelete: "set null" }),
+    status: text("status").$type<"publishing" | "published" | "failed" | "outcome_unknown" | "canceled">().notNull().default("publishing"),
+    containerId: text("container_id"),
+    /** Set before the one request that makes it public, so that request is never repeated. */
+    publishRequestedAt: timestamp("publish_requested_at", { withTimezone: true }),
+    postId: text("post_id"),
+    permalink: text("permalink"),
+    errorCategory: text("error_category"),
+    triggerRunId: text("trigger_run_id"),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    // One at a time per account, enforced by the database.
+    uniqueIndex("publications_active_account_uq").on(table.accountId).where(sql`${table.status} = 'publishing'`),
+    index("publications_workspace_video_idx").on(table.workspaceId, table.videoAssetId, table.createdAt),
+    check("publications_status_valid", sql`${table.status} in ('publishing', 'published', 'failed', 'outcome_unknown', 'canceled')`),
+  ],
+);
+
+/** Append-only record of who or what did something to a publication. */
+export const publicationEvents = pgTable(
+  "publication_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    publicationId: uuid("publication_id").notNull().references(() => publications.id, { onDelete: "cascade" }),
+    event: text("event").notNull(),
+    /** Null: the worker. */
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    detail: text("detail"),
+    createdAt: createdAt(),
+  },
+  (table) => [index("publication_events_publication_idx").on(table.publicationId, table.createdAt)],
+);
+
+export type SocialAccount = typeof socialAccounts.$inferSelect;
+export type Publication = typeof publications.$inferSelect;
 export type StoryMedia = typeof storyMedia.$inferSelect;
 export type ReelRender = typeof reelRenders.$inferSelect;
 export type User = typeof users.$inferSelect;

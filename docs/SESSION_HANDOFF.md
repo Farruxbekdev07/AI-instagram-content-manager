@@ -4,7 +4,7 @@ Written 2026-12-31 from the repository, not from earlier reports. Each claim is 
 **[now]** checked while writing, **[earlier]** checked live in the previous session, **[unverified]** not checked.
 Re-check anything that can change (deploys, provider state, prices) before relying on it.
 
-**Update, 2027-01-01:** scene clips are generated inside the episode, from the prompt or from the scene's own picture (see [ARCHITECTURE](ARCHITECTURE.md#story-studio)). Voice-overs are generated from a scene's narration with Gemini TTS, which the user chose over Azure. All tested against mocks only; no real clip or voice was ever requested. Background music in Reels is tested locally with real FFmpeg. No migration. **Railway deployments are restricted (Free plan): work locally, push once per finished piece, and see [LOCAL_TESTING](LOCAL_TESTING.md) for what waits for a deployment.** Sections 2 to 9 describe the state before this change unless they say otherwise.
+**Update, 2027-01-01:** scene clips are generated inside the episode, from the prompt or from the scene's own picture (see [ARCHITECTURE](ARCHITECTURE.md#story-studio)). Voice-overs are generated from a scene's narration with Gemini TTS, which the user chose over Azure. All tested against mocks only; no real clip or voice was ever requested. Background music in Reels is tested locally with real FFmpeg. **Connecting Instagram and Publish Now are built against a fake Instagram; they need migration `0008`, which is not applied anywhere, and the setup in [PUBLISHING](PUBLISHING.md#setting-it-up).** **Railway deployments are restricted (Free plan): work locally, push once per finished piece, and see [LOCAL_TESTING](LOCAL_TESTING.md) for what waits for a deployment.** Sections 2 to 9 describe the state before this change unless they say otherwise.
 
 ## 1. Overview, architecture, stack
 AI Instagram Video Studio for creators in Uzbekistan and Central Asia: idea → script → storyboard → video → export → publish. Flagship flow: **Story studio**, episodic animated Reel series from tales, legends or own ideas, with content in Uzbek, Russian or English.
@@ -47,7 +47,7 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | Video library: upload, preview, caption, download, delete | Done | Assembled Reel appears there [earlier]; direct upload [unverified] |
 | Scene clips from the storyboard | Done against mocks, needs a Trigger.dev deploy | Never run |
 | fal.ai video generation | Done against mocks | **Never run for real**; a real attempt got 403 from fal, testing postponed until funded |
-| Publish to Instagram | Review screen only; `getInstagramConnection` always returns null | Not built |
+| Connect Instagram, Publish Now | Done against a fake Instagram | Never run; needs `0008` and a Meta app |
 | Copilot, AutoPilot, scheduling, analytics, payments | Not built | – |
 | Generated voice-over (Gemini TTS) | Done against mocks | Hidden until its price is set; never run |
 | Background music in Reels | Done, real FFmpeg locally | Never run on staging |
@@ -67,10 +67,11 @@ Decisions to keep:
 - Browser uploads go straight to private storage with 5-minute signed URLs, exact length and `If-None-Match: *`.
 
 ## 5. Database
-Eight migrations, `0000` to `0007`; `db:check` passes [now]. 18 tables:
+Nine migrations, `0000` to `0008`; `db:check` passes [now]. 21 tables:
 - Identity: `users`, `workspaces`, `workspace_members`, `creator_profiles`, `account_deletions`
 - Content: `content_ideas`, `content_drafts`, `draft_revisions`, `story_series`, `story_episodes`
 - Media: `video_assets`, `story_media`, `reel_renders`
+- Publishing (`0008`, not applied yet): `social_accounts`, `publications`, `publication_events`
 - Operations: `generation_runs`, `generation_jobs`, `ai_usage`, `ai_usage_units`, `rate_limit_counters`
 
 **Staging:** the features that need `0006` and `0007` work there [earlier]; the journal table itself was not read. **Production database:** state unknown; do not touch.
@@ -81,7 +82,7 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - Staging: <https://ai-instagram-content-manager-staging.up.railway.app>. Deploy of `20b671f` succeeded and `/api/health` returns `ok` [now]. Pushing this branch has triggered a staging deploy each time.
 - `production` shows a service "Online" [earlier]; its branch, version and variables are unknown.
 - The account is on the Trial plan, so check the remaining credit.
-- Variables were not read. Files are cleaned hourly by the Trigger.dev task `file-cleanup` (since 2027-01-01). No scheduler calls the cleanup route, so accounts past their recovery period are not purged; whether one exists elsewhere is unknown.
+- Variables were not read. Files are cleaned hourly by the Trigger.dev task `file-cleanup` (since 2027-01-01; the user saw its first real run succeed). No scheduler calls the cleanup route, so accounts past their recovery period are not purged; whether one exists elsewhere is unknown.
 - Useful log query: Observability, `logs{"ai-generation"}`.
 
 ## 7. Trigger.dev
@@ -137,16 +138,17 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - **Trigger.dev:** `TRIGGER_SECRET_KEY` (web), `TRIGGER_PROJECT_REF` (deploy)
 - **fal.ai:** `FAL_KEY`, `FAL_VIDEO_MODEL`, `FAL_VIDEO_IMAGE_MODEL`, `FAL_VIDEO_DURATIONS`, `FAL_VIDEO_RESOLUTIONS`, `FAL_VIDEO_ASPECT_RATIOS`
 - **Test and local only:** `TEST_DATABASE_URL`, `FFMPEG_PATH`, `FFPROBE_PATH`
-- **Reserved, unused:** `OPENAI_API_KEY`, `META_APP_ID`, `META_APP_SECRET`, `META_REDIRECT_URI`
+- **Instagram:** `META_APP_ID`, `META_APP_SECRET`, `META_REDIRECT_URI`, `SOCIAL_TOKEN_KEYS`
+- **Reserved, unused:** `OPENAI_API_KEY`
 
-The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets and `AI_MODEL_PRICES`, `FAL_KEY` for video and `GEMINI_API_KEY` for voice-overs.
+The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets and `AI_MODEL_PRICES`, `FAL_KEY` for video `GEMINI_API_KEY` for voice-overs and `SOCIAL_TOKEN_KEYS` for Instagram.
 
 ## 12. Next steps, in order
 1. **User:** check `AI_MODEL_PRICES` in Railway and Trigger.dev against the 2027 prices.
 2. **Gemini:** ask the user before any new request. Retry once later; if it still returns 503, propose the fallback model from section 10 again. Then verify AI series, episodes, ideas and drafts.
 3. When funded: one real fal.ai clip from a scene's picture, including cancellation and the billed amount. Check two things no mock can show: that fal accepts pictures up to 15 MB (its page names no limit), and that the result comes from `*.fal.media`. fal's example shows a `storage.googleapis.com` link, which the worker would refuse after fal has billed it.
 4. Generated voice-over: **the user** adds the `gemini-3.8-flash-tts` price in Railway and Trigger.dev and `GEMINI_API_KEY` in Trigger.dev (see [OPERATIONS_LIMITS](OPERATIONS_LIMITS.md)); then, with approval, one real request to judge the Uzbek pronunciation and compare the billed tokens.
-5. Start the Meta app and access review early, since it can take weeks; then connect and Publish Now.
+5. **User:** create the Meta app and follow [PUBLISHING](PUBLISHING.md#setting-it-up). Posting to the owner's own account needs no review; other people's accounts need review and business verification, so start early.
 6. Before launch: schedule account purging (the cleanup route), enforce the CSP, add error monitoring, move Clerk off development keys, legal review, and define the production environment.
 
 ## 13. Rules and constraints

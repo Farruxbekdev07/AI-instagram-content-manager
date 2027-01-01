@@ -12,7 +12,7 @@
 | Upload | Verified upload to private storage, preview, library, delete | Available where storage is configured |
 | Edit | Title, caption, hashtags; later trim and reorder | Post details only |
 | Export | Download the file | Available |
-| Publish | Optional module, see below | Review screen only |
+| Publish | Optional module, see below | Publish Now for Reels, never used with a real account |
 
 The interface is English only.
 
@@ -23,7 +23,7 @@ Every completed video offers **Publish to Instagram**, **Download** and **Edit**
 3. Posting needs an explicit Publish Now, or (Copilot, AutoPilot) an approval or rule the owner switched on.
 4. Show status and errors; an unclear result is never retried blindly.
 
-Publish Now works when automation is off. Design: [PUBLISHING.md](PUBLISHING.md). The Meta connection is **not built**, so both controls are disabled and the screen says why.
+Publish Now works when automation is off. Design: [PUBLISHING.md](PUBLISHING.md). Connecting and Publish Now are built but need a Meta app; until then both controls are disabled and the screen says why.
 
 ## Uploads
 If storage is missing, invalid, or not yet enabled in production, the video page states which settings are needed (names only). It never reports success without server-side verification.

@@ -26,7 +26,8 @@ Priorities for the AI Instagram Video Studio MVP, in order.
 
 ## M3 — Publish to Instagram (optional module, [design](PUBLISHING.md))
 - [ ] Meta app, access review and feasibility check (start early: it can take weeks)
-- [ ] Connect account and Publish Now
+- [x] Connect account and Publish Now for Reels (tested against a fake Instagram only)
+- [ ] Verify one real connection and post with the owner's own account
 
 ## M4 — Copilot, then AutoPilot
 - [ ] Scheduling with approval, then automation rules; agent runtime that enforces the registry

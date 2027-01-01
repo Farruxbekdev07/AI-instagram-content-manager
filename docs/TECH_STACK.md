@@ -17,7 +17,7 @@
 | Product analytics | Not chosen | |
 
 ## Decisions
-Neon and Clerk are in use. Gemini is the only integrated AI provider. Run a Meta Graph API feasibility check before promising analytics or publishing.
+Neon and Clerk are in use. Gemini is the only integrated AI provider. Instagram publishing is built but was never run with a real account.
 
 ## Guardrails
 No secrets in NEXT_PUBLIC variables. Keep provider SDKs server-only. Do not add Redis, microservices, or a vector database without a concrete requirement. Use npm.

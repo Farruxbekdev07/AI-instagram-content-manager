@@ -29,7 +29,8 @@ Without a database or FFmpeg the tests that need them are skipped, not failed: r
 | Generated voice-over | PostgreSQL, job runner | Gemini TTS, storage, Trigger.dev |
 | Reel assembly: subtitles, voices, background music | FFmpeg | – |
 | Reel requests, uploads, scheduled cleanup, cancellation | PostgreSQL | Storage, Trigger.dev |
-| Editor and Reel panel behaviour | React in jsdom | Server actions |
+| Instagram connection, Publish Now, token renewal | PostgreSQL | Instagram, storage, Trigger.dev |
+| Editor, Reel and publish panel behaviour | React in jsdom | Server actions |
 
 `npm run dev` also runs the app in a browser, but it uses the services named in `.env.local` (sign-in, database, storage). Check that they are development ones first; an agent must not open that file.
 
@@ -42,4 +43,5 @@ Nothing below has been checked. Do these in order once Railway deploys again; th
 4. **Paid:** one voice-over. Judge the Uzbek pronunciation (o‘, g‘, q, h) and compare the billed tokens with the ledger. Also shows whether `GEMINI_API_KEY` is set in Trigger.dev.
 5. **Paid:** one Gemini text request, which failed with 503 on 2026-12-31.
 6. **Paid, when fal.ai is funded:** one clip from a scene's picture, with the two open questions in [SESSION_HANDOFF](SESSION_HANDOFF.md), section 12.
-7. Not checked live either: script and `.srt` download, direct video upload, and ideas and drafts.
+7. Instagram: after the setup in [PUBLISHING](PUBLISHING.md#setting-it-up), connect the owner's account and post one test video. That page lists four questions only a real account can answer. The post is public.
+8. Not checked live either: script and `.srt` download, direct video upload, and ideas and drafts.

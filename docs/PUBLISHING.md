@@ -1,8 +1,14 @@
 # Social publishing and automation
 
-**Status: review screen only; posting is not implemented.** `/videos/[id]/publish` shows the video and the exact caption, with Connect Instagram and Publish Now disabled. `publishing/connection.ts` always reports no account. The agent definitions (`src/server/agents/registry.ts`), adapter contract (`publishing/types.ts`) and authorization policy (`publishing/policy.ts`, tested) exist but nothing calls them. There are no publishing tables, account connection, Meta API calls or agent runtime.
+**Status: connecting an account and Publish Now are built and tested against a fake Instagram only. No request was ever sent to Meta.** The screens stay switched off until the [settings](#setting-it-up) exist. Scheduling, approval, rules and agents (`src/server/agents/registry.ts`) are not built.
 
-When the connection is built: return the account from `connection.ts`, and add a Publish Now server action that records the authorization with a fingerprint of the caption and video, asks `decidePublish`, and runs a publishing job that reports each status.
+| Part | File |
+|---|---|
+| Gate asked before preparing and again before publishing | `publishing/policy.ts` |
+| Instagram API, sign-in and errors | `publishing/instagram.ts` |
+| Connected account, token renewal | `publishing/connection.ts`, `publishing/tokens.ts` |
+| Publish Now, the job, results | `publishing/service.ts`, `trigger/instagram.ts` |
+| Sign-in callback | `/api/integrations/instagram/callback` |
 
 A product module of its own: it publishes content that was generated, written by hand or uploaded, and does not depend on AI generation.
 
@@ -34,28 +40,61 @@ Turning automation off stops everything scheduled, including approved items; the
 
 The publishing step is deterministic code. A language model never decides whether something may be published and never sees tokens.
 
-## Planned data
-`social_accounts` (workspace, platform account ID, scopes, status, expiry, encrypted token), `publishing_settings`, `publishing_rules`, `publications` (content snapshot, fingerprint, schedule, status, attempts, platform IDs), `publication_authorizations`, `publication_events` (append-only audit: who or what, when, result). All workspace-scoped; account deletion must revoke tokens and cancel scheduled items.
+## Data (`drizzle/0008_instagram_publishing.sql`)
+- `social_accounts`: one connected account per workspace; replaced ones stay as `revoked`, without a token.
+- `publications`: one attempt, with its permission (who, which fingerprint), status, container and post IDs. A unique index allows one unfinished publication per account.
+- `publication_events`: append-only audit: who or what, when, result.
+
+Scheduling will add `publishing_settings` and `publishing_rules`. All rows go with the workspace when an account is deleted.
 
 ## Tokens
-OAuth with `state` bound to the session; server-side only; encrypted at rest with a key outside the database, with a key version for rotation; refreshed before expiry; deleted on disconnect; never logged, sent to the browser, put in job payloads or given to agents.
+- Sign-in uses a one-time `state` in an HTTP-only cookie tied to the workspace. Only a workspace owner can connect, disconnect or publish.
+- Tokens are encrypted (AES-256-GCM) with `SOCIAL_TOKEN_KEYS`, which is not in the database, and tied to their account's row. They are never logged, sent to the browser or put in job payloads.
+- They last 60 days. `instagram-token-refresh` renews them daily from day 30. A refused token marks the account `expired`, and the user is asked to connect again.
+- **Replacing the key:** put the new one first, `v2:…,v1:…`. Old tokens move to the new key as they are renewed, within about 30 days; then remove `v1`.
+- Meta documents no way for a server to withdraw the permission, so Disconnect deletes our token and the user can remove the app in Instagram.
 
 ## Execution
-Scheduled and Publish Now both run as durable jobs (Trigger.dev), because video processing is asynchronous: check policy, check content and quota, prepare a container, wait until ready, check policy again, publish, record. Publishing jobs need their own table and runner path; `generation_jobs` carries AI billing and is not reused. Rate-limited and transient failures before `publish` retry with backoff.
+Publish Now creates a `publications` row and dispatches `instagram-publish`:
+1. Ask the gate, read the account's remaining quota, give Instagram a signed address of the video (1 hour) and wait until it has processed it (at most about 11 minutes).
+2. Ask the gate again with current data. An edited caption, a disconnected account, a deleted video or an account being deleted stops it here.
+3. Record `publish_requested_at`, then send the publish request **once**.
+4. No clear answer: ask Instagram about the container for about 4 minutes. Still unclear: `outcome_unknown`, and the user is told to check the profile.
 
-## Instagram (official API)
-From Meta's [content publishing guide](https://developers.facebook.com/docs/instagram-platform/content-publishing/), a stored copy read on 2026-12-28. Verify again when building.
-- Professional accounts only. Scopes depend on the login path (`instagram_business_content_publish` with Instagram Login; `instagram_content_publish` with Facebook Login).
-- Meta fetches media from a publicly reachable URL, so private files need a short-lived signed URL.
-- Images must be JPEG. Carousels take up to 10 items. Reels and stories are video.
-- A container expires if not published within 24 hours.
-- The guide states both 100 and 50 posts per 24 hours, so read the account's `content_publishing_limit` instead of hardcoding a number.
-- App review and access levels: not covered by that page; confirm early, because it can take weeks.
+Everything before step 3 may be repeated and the user can cancel until then. Posting the same video and caption again needs an extra confirmation. Videos made here have Instagram's AI label switched on by default; the user decides.
 
-## Gaps in today's product
-Drafts are text only and uploads accept video only. Instagram cannot publish a caption alone, so publications need a media attachment step and image (JPEG) upload.
+## Instagram API
+Instagram API with Instagram Login, `v27.0`, read on 2027-01-01 in Meta's documentation ([login](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/business-login), [publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing), [errors](https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/error-codes)).
+- Professional accounts only. Scopes: `instagram_business_basic` and `instagram_business_content_publish`.
+- Reels: MP4 or MOV, 3 seconds to 15 minutes, at most 300 MB; the caption at most 2200 characters, 30 hashtags and 20 mentions.
+- A container expires after 24 hours. Meta's pages disagree on the daily limit (50 or 100), so the account's own `content_publishing_limit` is read.
+
+Only a real account can answer:
+- whether Meta's downloader accepts a signed storage address;
+- whether it accepts our files: its page says "no edit lists", and FFmpeg normally writes one;
+- what a refused token looks like: code 190 is documented for the Graph API, not on Instagram's own page;
+- whether the AI label applies to Reels: the page does not name a media type.
+
+## Setting it up
+All by the user. Never send a secret in chat.
+1. At [developers.facebook.com](https://developers.facebook.com/apps) create a **Business** app and add the product **Instagram**, then open **API setup with Instagram login**.
+2. In **Business login settings** add the redirect address `https://<site>/api/integrations/instagram/callback`. As the **data deletion request URL** give `https://<site>/privacy#instagram`, which explains how to delete the data. There is no deauthorize callback: Meta does not document its format, and a withdrawn permission shows up as a refused token.
+3. Add your own Instagram account to the app's roles. It must be a public professional account. Accounts with a role can be used **without review**.
+4. Apply migration `0008`.
+5. Create a key: `node -e "console.log('v1:' + require('crypto').randomBytes(32).toString('base64'))"`.
+6. Railway: `META_APP_ID` and `META_APP_SECRET` (the **Instagram** app ID and secret from that page), `META_REDIRECT_URI` (exactly the address from step 2) and `SOCIAL_TOKEN_KEYS`. Trigger.dev: the same `SOCIAL_TOKEN_KEYS`, nothing else.
+7. Deploy, connect the account and publish one test video.
+
+**For other people's accounts** Meta requires Advanced Access, which means:
+- business verification;
+- app review of both scopes, with at least one successful API call made before;
+- a 1024x1024 icon, a privacy policy address, a category and a business email;
+- for each scope a description and a screen recording, and instructions for the reviewer.
+
+## Gaps
+Only videos can be posted: there are no single images, carousels or stories, and no choice of cover picture.
 
 ## Milestones
-1. **Connect and Publish Now:** Meta app setup, account connection with encrypted tokens, `publications` and audit tables, JPEG upload, Instagram adapter for a single image and a Reel, publishing job, status screen.
+1. **Connect and Publish Now:** built for Reels; the Meta app and a real post are open.
 2. **Schedule with approval:** calendar, approvals, scheduled jobs, notifications.
 3. **Automation:** rules, automatic mode with explicit opt-in, monitoring, carousels and stories.

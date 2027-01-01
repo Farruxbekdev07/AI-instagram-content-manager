@@ -49,9 +49,9 @@ describe("video upload availability", () => {
 });
 
 describe("publish review", () => {
-  it("offers no working publish or connect control while Meta is not integrated", () => {
+  it("offers no working publish or connect control while Meta is not configured", () => {
     const container = document.createElement("div");
-    act(() => createRoot(container).render(createElement(PublishPanel, { connected: false })));
+    act(() => createRoot(container).render(createElement(PublishPanel, { assetId: "a", connection: { ready: false, account: null }, fingerprint: "f", madeWithAi: false, initialPublications: [] })));
     const buttons = [...container.querySelectorAll("button")];
     expect(buttons.map((button) => [button.textContent, button.disabled])).toEqual([["Connect Instagram", true], ["Publish Now", true]]);
   });

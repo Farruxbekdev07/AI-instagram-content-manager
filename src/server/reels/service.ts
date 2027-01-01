@@ -6,7 +6,7 @@ import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { and, count, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
-import { MAX_REEL_SECONDS, MEDIA_TYPES, type MediaType } from "@/features/stories/media-types";
+import { MAX_REEL_SECONDS, MEDIA_TYPES, type MediaType, type ReelMusic } from "@/features/stories/media-types";
 import { totalSeconds } from "@/features/stories/story-format";
 import { AiProviderError } from "../ai/core/errors";
 import { operationalLimit } from "../ai/operational-limits";
@@ -52,7 +52,7 @@ async function finish(workspaceId: string, renderId: string, status: "succeeded"
 }
 
 /** Makes a Reel from the episode as last saved. `workspaceId` comes from the session. */
-export async function startReel({ workspaceId, episodeId, subtitles }: { workspaceId: string; episodeId: string; subtitles: boolean }, queue: ReelQueue = reelQueue): Promise<string> {
+export async function startReel({ workspaceId, episodeId, subtitles, music }: { workspaceId: string; episodeId: string; subtitles: boolean; music?: ReelMusic }, queue: ReelQueue = reelQueue): Promise<string> {
   if (!reelsReady(queue)) throw new ReelRequestError("Reel assembly is not set up on this server yet.");
   const found = await getEpisode(workspaceId, episodeId);
   if (!found) throw new ReelRequestError("That episode is not available in this workspace.");
@@ -62,6 +62,7 @@ export async function startReel({ workspaceId, episodeId, subtitles }: { workspa
   if (empty >= 0) throw new ReelRequestError(`Add a picture or clip to scene ${empty + 1}.`);
   if (totalSeconds(scenes) > MAX_REEL_SECONDS) throw new ReelRequestError(`A Reel can last up to ${MAX_REEL_SECONDS} seconds. Shorten some scenes.`);
   if (!(await ownsSceneMedia(workspaceId, episodeId, scenes))) throw new ReelRequestError("A file of this episode is no longer available. Attach it again.");
+  if (music && !(await ownsSceneMedia(workspaceId, episodeId, [{ audioId: music.mediaId }]))) throw new ReelRequestError("The background music is no longer available. Choose the file again.");
   if (await isVideoStorageFull(workspaceId)) throw new ReelRequestError("Your video storage is full. Delete videos you no longer need.");
 
   await getDb().update(reelRenders).set({ status: "failed", errorCategory: "timed_out", finishedAt: new Date() })
@@ -74,7 +75,7 @@ export async function startReel({ workspaceId, episodeId, subtitles }: { workspa
   const [render] = await getDb().insert(reelRenders).values({
     workspaceId,
     episodeId,
-    input: { subtitles, scenes: scenes.map(({ narration, onScreenText, durationSeconds, visualId, audioId }) => ({ narration, onScreenText, durationSeconds, visualId: visualId!, ...(audioId ? { audioId } : {}) })) },
+    input: { subtitles, ...(music ? { music } : {}), scenes: scenes.map(({ narration, onScreenText, durationSeconds, visualId, audioId }) => ({ narration, onScreenText, durationSeconds, visualId: visualId!, ...(audioId ? { audioId } : {}) })) },
   }).onConflictDoNothing().returning();
   // The unique index allows one unfinished Reel per workspace.
   if (!render) throw new ReelRequestError("Another Reel is already being made. Wait for it to finish or cancel it.");
@@ -97,11 +98,12 @@ export async function cancelReel(workspaceId: string, renderId: string, queue: R
   return Boolean(render);
 }
 
-export type ReelView = { id: string; status: ReelRender["status"]; message: string | null; videoId: string | null; createdAt: string };
+export type ReelView = { id: string; status: ReelRender["status"]; message: string | null; videoId: string | null; music: ReelMusic | null; createdAt: string };
 
 function failureMessage(category: string | null): string {
   const scene = category?.match(/^scene_(\d+)_(visual|audio)$/);
   if (scene) return `The ${scene[2] === "audio" ? "voice-over" : "picture or clip"} of scene ${scene[1]} could not be read. Replace the file and try again.`;
+  if (category === "music") return "The background music could not be read. Choose another file.";
   if (category === "too_long") return `With the voice-overs the Reel is longer than ${MAX_REEL_SECONDS} seconds. Shorten or remove some.`;
   if (category === "media_missing") return "A file of this episode is no longer available. Attach it again.";
   if (category === "not_sent") return "The Reel could not be started. Try again in a few minutes.";
@@ -113,12 +115,13 @@ function failureMessage(category: string | null): string {
 export async function listReels(workspaceId: string, episodeId: string, limit = 5): Promise<ReelView[]> {
   const rows = await getDb().select({
     id: reelRenders.id, status: reelRenders.status, errorCategory: reelRenders.errorCategory, createdAt: reelRenders.createdAt,
+    music: sql<ReelMusic | null>`${reelRenders.input}->'music'`,
     videoId: sql<string | null>`(select a.id::text from video_assets a where a.id = reel_renders.id and a.workspace_id = reel_renders.workspace_id and a.status in ('uploaded', 'ready'))`,
   }).from(reelRenders).where(and(eq(reelRenders.workspaceId, workspaceId), eq(reelRenders.episodeId, episodeId))).orderBy(desc(reelRenders.createdAt)).limit(limit);
   return rows.map((row) => {
     const expired = ACTIVE.includes(row.status) && row.createdAt.getTime() < Date.now() - REEL_DEADLINE_MS;
     const status = expired ? "failed" : row.status;
-    return { id: row.id, status, message: status === "failed" ? failureMessage(expired ? "timed_out" : row.errorCategory) : null, videoId: status === "succeeded" ? row.videoId : null, createdAt: row.createdAt.toISOString() };
+    return { id: row.id, status, message: status === "failed" ? failureMessage(expired ? "timed_out" : row.errorCategory) : null, videoId: status === "succeeded" ? row.videoId : null, music: row.music, createdAt: row.createdAt.toISOString() };
   });
 }
 
@@ -144,10 +147,10 @@ async function download(media: StoryMedia, target: string) {
 export async function runReel(renderId: string, workspaceId: string): Promise<"finished" | "gone"> {
   const [render] = await getDb().update(reelRenders).set({ status: "running" }).where(and(owned(workspaceId, renderId), inArray(reelRenders.status, ACTIVE))).returning();
   if (!render) return "gone";
-  const { scenes, subtitles } = render.input;
+  const { scenes, subtitles, music } = render.input;
   const dir = await mkdtemp(path.join(tmpdir(), "reel-"));
   try {
-    const media = new Map((await findUploadedMedia(workspaceId, scenes.flatMap((scene) => [scene.visualId, ...(scene.audioId ? [scene.audioId] : [])]))).map((row) => [row.id, row]));
+    const media = new Map((await findUploadedMedia(workspaceId, [...scenes.flatMap((scene) => [scene.visualId, ...(scene.audioId ? [scene.audioId] : [])]), ...(music ? [music.mediaId] : [])])).map((row) => [row.id, row]));
     const files = new Map<string, { file: string; contentType: string }>();
     const fetched = async (id: string) => {
       const row = media.get(id);
@@ -163,7 +166,7 @@ export async function runReel(renderId: string, workspaceId: string): Promise<"f
     for (const { visualId, audioId, ...scene } of scenes) prepared.push({ ...scene, visual: await fetched(visualId), ...(audioId ? { audio: await fetched(audioId) } : {}) });
 
     const startedAt = Date.now();
-    const { file, seconds } = await composeReel(prepared, { dir, subtitles });
+    const { file, seconds } = await composeReel(prepared, { dir, subtitles, ...(music ? { music: { ...(await fetched(music.mediaId)), level: music.level } } : {}) });
     const bytes = await readFile(path.join(dir, file));
     logger.info("reel_composed", { renderId, seconds: Math.round(seconds), tookMs: Date.now() - startedAt, sizeBytes: bytes.byteLength });
     if (bytes.byteLength > MAX_GENERATED_VIDEO_BYTES) throw new ReelError("output_too_large");

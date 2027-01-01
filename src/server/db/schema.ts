@@ -461,7 +461,7 @@ export const storyMedia = pgTable(
   ],
 );
 
-export type ReelInput = { subtitles: boolean; scenes: { narration: string; onScreenText: string; durationSeconds: number; visualId: string; audioId?: string }[] };
+export type ReelInput = { subtitles: boolean; music?: { mediaId: string; level: "soft" | "medium" | "loud" }; scenes: { narration: string; onScreenText: string; durationSeconds: number; visualId: string; audioId?: string }[] };
 
 /** One assembly of an episode into a video. The finished video is the `video_assets` row with the same ID. */
 export const reelRenders = pgTable(

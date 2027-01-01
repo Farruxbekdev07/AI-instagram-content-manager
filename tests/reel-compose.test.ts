@@ -71,6 +71,7 @@ describe.skipIf(!installed)("reel assembly", () => {
     make("-f", "lavfi", "-i", "testsrc=s=801x451", "-frames:v", "1", "wide.jpg");
     make("-f", "lavfi", "-i", "testsrc=s=640x360:r=24:d=1", "-f", "lavfi", "-i", "sine=d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "clip.mp4");
     make("-f", "lavfi", "-i", "sine=f=300:d=3", "voice.mp3");
+    make("-f", "lavfi", "-i", "sine=f=2000:d=1.5", "music.mp3");
     writeFileSync(path.join(samples, "broken.mp3"), "ID3 this is not audio");
     writeFileSync(path.join(samples, "playlist.mp4"), "#EXTM3U\n#EXTINF:1,\nfile:///etc/passwd\n");
   });
@@ -92,6 +93,28 @@ describe.skipIf(!installed)("reel assembly", () => {
     expect(Number(video.nb_read_packets)).toBe(Math.round(seconds * 30));
     expect(audio.codec_name).toBe("aac");
     expect(Math.abs(Number(video.duration) - Number(audio.duration))).toBeLessThan(0.1);
+  }, 60_000);
+
+  it("repeats background music to the end, lowers it under a voice and fades it out", async () => {
+    const dir = folder("wide.jpg", "voice.mp3", "music.mp3");
+    const music = { file: "music.mp3", contentType: "audio/mpeg" };
+    const scenes = [scene({ audio: { file: "voice.mp3", contentType: "audio/mpeg" } }), scene({ durationSeconds: 6 })];
+    /** Loudness of the music alone (it is a 2 kHz tone, the voice 300 Hz), between two moments. */
+    const loudness = (file: string, from: number, to: number) => {
+      const pcm = execFileSync(ffmpeg, ["-v", "error", "-ss", String(from), "-to", String(to), "-i", file, "-af", "highpass=f=1200,highpass=f=1200", "-ac", "1", "-f", "f32le", "-"], { cwd: dir, maxBuffer: 64 * 1024 * 1024 });
+      const samples = new Float32Array(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength));
+      return Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+    };
+    const { file, seconds } = await composeReel(scenes, { dir, subtitles: false, music: { ...music, level: "loud" } });
+    const duration = Number(execFileSync(ffprobe, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file], { cwd: dir }).toString());
+    expect(Math.abs(duration - seconds)).toBeLessThan(0.1);
+    const [underVoice, alone, end] = [loudness(file, 1, 2.5), loudness(file, 5, 7), loudness(file, seconds - 0.2, seconds)];
+    expect(alone).toBeGreaterThan(0.01);
+    expect(underVoice).toBeLessThan(alone * 0.7);
+    expect(end).toBeLessThan(alone * 0.3);
+    await composeReel(scenes, { dir, subtitles: false, music: { ...music, level: "soft" } });
+    expect(loudness(file, 5, 7)).toBeLessThan(alone * 0.6);
+    await expect(composeReel([scene({})], { dir: folder("wide.jpg", "broken.mp3"), subtitles: false, music: { file: "broken.mp3", contentType: "audio/mpeg", level: "soft" } })).rejects.toMatchObject({ category: "music" });
   }, 60_000);
 
   it("names the scene whose file cannot be read", async () => {

@@ -114,6 +114,37 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("reels", () => {
     expect((await preview(new Request("http://test.local"), { params: Promise.resolve({ mediaId: visualId }) })).headers.get("location")).toContain("X-Amz-Signature=");
   });
 
+  it("adds the chosen music, remembers it for the next Reel and keeps its file", async () => {
+    const { workspaceId, episodeId, visualId } = await readyEpisode();
+    const musicId = await attach(episodeId, MP3, "audio/mpeg");
+    const music = { mediaId: musicId, level: "medium" as const };
+    const id = await startReel({ workspaceId, episodeId, subtitles: true, music }, queue);
+    await runReel(id, workspaceId);
+    expect(compose.mock.calls[0][1].music).toEqual({ file: "media2.mp3", contentType: "audio/mpeg", level: "medium" });
+    expect((await listReels(workspaceId, episodeId))[0].music).toEqual(music);
+
+    const old = () => getDb().update(storyMedia).set({ createdAt: new Date(Date.now() - 3 * 86_400_000), updatedAt: new Date(Date.now() - 3 * 86_400_000) }).where(eq(storyMedia.id, musicId));
+    await old();
+    expect(await cleanupStoryMedia({ workspaceId })).toEqual({ deleted: 0, failed: 0 });
+    // A later Reel without music lets it go.
+    await runReel(await startReel({ workspaceId, episodeId, subtitles: true }, queue), workspaceId);
+    expect(compose.mock.calls[1][1]).not.toHaveProperty("music");
+    expect(await cleanupStoryMedia({ workspaceId })).toEqual({ deleted: 1, failed: 0 });
+    await expect(startReel({ workspaceId, episodeId, subtitles: true, music }, queue)).rejects.toThrow("music is no longer available");
+    await expect(startReel({ workspaceId, episodeId, subtitles: true, music: { ...music, mediaId: visualId } }, queue)).rejects.toThrow("music is no longer available");
+  });
+
+  it("refuses another workspace's music and explains an unreadable one", async () => {
+    const owner = await readyEpisode();
+    const { workspaceId, episodeId } = await readyEpisode();
+    await expect(startReel({ workspaceId, episodeId, subtitles: true, music: { mediaId: owner.audioId, level: "soft" } }, queue)).rejects.toThrow("music is no longer available");
+    const musicId = await attach(episodeId, MP3, "audio/mpeg");
+    const id = await startReel({ workspaceId, episodeId, subtitles: true, music: { mediaId: musicId, level: "soft" } }, queue);
+    compose.mockRejectedValueOnce(new ReelError("music"));
+    await runReel(id, workspaceId);
+    expect((await listReels(workspaceId, episodeId))[0].message).toContain("background music could not be read");
+  });
+
   it("refuses wrong types, sizes and files that are not what they claim", async () => {
     const { episodeId, workspaceId } = await newEpisode();
     session.workspaceId = workspaceId;

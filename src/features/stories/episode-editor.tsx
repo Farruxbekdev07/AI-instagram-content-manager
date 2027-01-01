@@ -154,7 +154,7 @@ export function EpisodeEditor({ series, episode, reel, clips, voices }: Props) {
         </>}
       {state.message && <span role="status" className={`text-sm ${state.status === "error" ? "text-red-600" : "text-emerald-700"}`}>{state.message}</span>}
     </div>
-    {reel ? <ReelPanel episodeId={episode.id} blocked={blocked} initialReels={reel.reels} />
+    {reel ? <ReelPanel episodeId={episode.id} blocked={blocked} initialReels={reel.reels} media={reel.media} />
       : <p className="text-sm text-muted">Joining the scenes into a finished Reel is not set up on this server yet.</p>}
   </div>;
 }

@@ -8,7 +8,7 @@ import { consumeRateLimit } from "@/server/rate-limit";
 import { cancelReel, ReelRequestError, reelsReady, startReel } from "@/server/reels/service";
 import { completeStoryMedia, prepareStoryMedia } from "@/server/story-media";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
-import { MEDIA_TYPES, mediaTypeOf, type SceneMedia } from "./media-types";
+import { MEDIA_TYPES, mediaTypeOf, MUSIC_LEVELS, type MusicLevel, type ReelMusic, type SceneMedia } from "./media-types";
 
 const uuid = z.string().uuid();
 const NOT_READY = "Reel assembly is not ready on this server yet.";
@@ -48,8 +48,14 @@ export async function completeMediaAction(mediaId: string): Promise<SceneMedia |
   }
 }
 
-export async function startReelAction(input: { episodeId: string; subtitles: boolean }): Promise<FormActionState> {
-  const parsed = z.object({ episodeId: uuid, subtitles: z.boolean() }).safeParse(input);
+const reelSchema = z.object({
+  episodeId: uuid,
+  subtitles: z.boolean(),
+  music: z.object({ mediaId: uuid, level: z.enum(Object.keys(MUSIC_LEVELS) as [MusicLevel, ...MusicLevel[]]) }).optional(),
+});
+
+export async function startReelAction(input: { episodeId: string; subtitles: boolean; music?: ReelMusic }): Promise<FormActionState> {
+  const parsed = reelSchema.safeParse(input);
   if (!parsed.success) return { status: "error", message: "That episode is not available in this workspace." };
   const { workspace } = await resolveWorkspaceContext();
   try {

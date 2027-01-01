@@ -17,7 +17,7 @@ Priorities for the AI Instagram Video Studio MVP, in order.
 - [x] Generate scene clips from the storyboard without leaving the episode (tested against mocks)
 - [x] Animate a scene's own picture (image to video; tested against mocks)
 - [x] Generated voice-over from a scene's narration (tested against mocks)
-- [ ] Background music
+- [x] Background music in the Reel: own file, three volumes, quieter under voices (tested locally with FFmpeg)
 
 ## M2 — Video generation
 - [x] First real provider behind the job foundation, output copied to private storage (fal.ai; tested against mocks)

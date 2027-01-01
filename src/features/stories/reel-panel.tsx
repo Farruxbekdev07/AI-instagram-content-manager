@@ -4,16 +4,23 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import type { FormActionState } from "@/features/forms/action-state";
 import type { ReelView } from "@/server/reels/service";
+import { MUSIC_LEVELS, type MusicLevel, type SceneMedia } from "./media-types";
 import { cancelReelAction, startReelAction } from "./reel-actions";
+import { SceneFile } from "./scene-files";
 
 const POLL_MS = 5000;
 const LABELS: Record<ReelView["status"], string> = { queued: "Waiting to start…", running: "Making the Reel…", succeeded: "Ready", failed: "Failed", canceled: "Canceled" };
 const isActive = (reel: ReelView) => reel.status === "queued" || reel.status === "running";
 
 /** `blocked` says what is still missing before a Reel can be made. */
-export function ReelPanel({ episodeId, blocked, initialReels }: { episodeId: string; blocked: string | null; initialReels: ReelView[] }) {
+export function ReelPanel({ episodeId, blocked, initialReels, media }: { episodeId: string; blocked: string | null; initialReels: ReelView[]; media: SceneMedia[] }) {
   const [reels, setReels] = useState(initialReels);
   const [subtitles, setSubtitles] = useState(true);
+  // The episode keeps the music of its latest Reel.
+  const last = initialReels[0]?.music;
+  const [music, setMusic] = useState(() => media.find((file) => file.id === last?.mediaId));
+  const [level, setLevel] = useState<MusicLevel>(last?.level ?? "soft");
+  const [uploading, setUploading] = useState(false);
   const [state, setState] = useState<FormActionState>({ status: "idle" });
   const [pending, start] = useTransition();
 
@@ -33,7 +40,7 @@ export function ReelPanel({ episodeId, blocked, initialReels }: { episodeId: str
   }, [active, refresh]);
 
   const create = () => start(async () => {
-    setState(await startReelAction({ episodeId, subtitles }).catch((): FormActionState => ({ status: "error", message: "The request did not complete. Try again." })));
+    setState(await startReelAction({ episodeId, subtitles, ...(music ? { music: { mediaId: music.id, level } } : {}) }).catch((): FormActionState => ({ status: "error", message: "The request did not complete. Try again." })));
     await refresh();
   });
   const cancel = async (id: string) => {
@@ -45,8 +52,11 @@ export function ReelPanel({ episodeId, blocked, initialReels }: { episodeId: str
   return <section className="grid gap-4 rounded-2xl border border-line bg-white p-5" aria-label="Reel">
     <div><h2 className="font-semibold">Finished Reel</h2><p className="mt-1 text-sm text-muted">Joins the scenes in order into one vertical video. A scene with a voice-over lasts at least as long as the voice.</p></div>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={subtitles} onChange={(event) => setSubtitles(event.target.checked)} />Show the narration as subtitles in the video</label>
+    <SceneFile episodeId={episodeId} kind="audio" label="Background music (optional)" media={music} onChange={setMusic} onBusy={setUploading} />
+    {music && <label className="flex items-center gap-2 text-sm">Music volume<select value={level} onChange={(event) => setLevel(event.target.value as MusicLevel)} className="rounded-xl border border-line bg-white px-3 py-2">{Object.entries(MUSIC_LEVELS).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}</select></label>}
+    <p className="text-xs text-muted">The music repeats to the end and gets quieter under voices. Use only music you have the right to publish.</p>
     <div className="flex flex-wrap items-center gap-4">
-      <button type="button" onClick={create} disabled={pending || active || Boolean(blocked)} className="rounded-xl bg-ink px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60">{pending ? "Starting…" : "Create Reel"}</button>
+      <button type="button" onClick={create} disabled={pending || active || uploading || Boolean(blocked)} className="rounded-xl bg-ink px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60">{pending ? "Starting…" : "Create Reel"}</button>
       {blocked && !active && <span className="text-sm text-muted">{blocked}</span>}
     </div>
     {state.message && (state.status === "error" || active) && <p role={state.status === "error" ? "alert" : "status"} className={`text-sm ${state.status === "error" ? "text-red-600" : "text-emerald-700"}`}>{state.message}</p>}

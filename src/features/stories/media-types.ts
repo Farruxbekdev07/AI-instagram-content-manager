@@ -33,5 +33,13 @@ export const MEDIA_HINTS: Record<MediaKind, { accept: string; hint: string }> = 
 };
 export type SceneMedia = { id: string; kind: MediaKind; contentType: string };
 export const isClip = (contentType: string) => contentType.startsWith("video/");
+/** How loud background music is next to the scenes; it also steps back whenever they make a sound. */
+export const MUSIC_LEVELS = {
+  soft: { label: "Soft", gain: 0.35 },
+  medium: { label: "Medium", gain: 0.6 },
+  loud: { label: "Loud", gain: 1 },
+} as const;
+export type MusicLevel = keyof typeof MUSIC_LEVELS;
+export type ReelMusic = { mediaId: string; level: MusicLevel };
 /** Instagram's Reel limit. */
 export const MAX_REEL_SECONDS = 180;

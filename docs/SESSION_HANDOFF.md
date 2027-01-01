@@ -4,7 +4,7 @@ Written 2026-12-31 from the repository, not from earlier reports. Each claim is 
 **[now]** checked while writing, **[earlier]** checked live in the previous session, **[unverified]** not checked.
 Re-check anything that can change (deploys, provider state, prices) before relying on it.
 
-**Update, 2027-01-01:** scene clips are generated inside the episode, from the prompt or from the scene's own picture (see [ARCHITECTURE](ARCHITECTURE.md#story-studio)). Voice-overs are generated from a scene's narration with Gemini TTS, which the user chose over Azure. All tested against mocks only; no real clip or voice was ever requested. No migration. Sections 2 to 9 describe the state before this change unless they say otherwise.
+**Update, 2027-01-01:** scene clips are generated inside the episode, from the prompt or from the scene's own picture (see [ARCHITECTURE](ARCHITECTURE.md#story-studio)). Voice-overs are generated from a scene's narration with Gemini TTS, which the user chose over Azure. All tested against mocks only; no real clip or voice was ever requested. Background music in Reels is tested locally with real FFmpeg. No migration. **Railway deployments are restricted (Free plan): work locally, push once per finished piece, and see [LOCAL_TESTING](LOCAL_TESTING.md) for what waits for a deployment.** Sections 2 to 9 describe the state before this change unless they say otherwise.
 
 ## 1. Overview, architecture, stack
 AI Instagram Video Studio for creators in Uzbekistan and Central Asia: idea → script → storyboard → video → export → publish. Flagship flow: **Story studio**, episodic animated Reel series from tales, legends or own ideas, with content in Uzbek, Russian or English.
@@ -50,7 +50,8 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | Publish to Instagram | Review screen only; `getInstagramConnection` always returns null | Not built |
 | Copilot, AutoPilot, scheduling, analytics, payments | Not built | – |
 | Generated voice-over (Gemini TTS) | Done against mocks | Hidden until its price is set; never run |
-| Music, free-form editing | Not built | – |
+| Background music in Reels | Done, real FFmpeg locally | Never run on staging |
+| Free-form editing | Not built | – |
 
 ## 4. Recent work and decisions
 - `92187f7` Reel assembly (tables, uploads, FFmpeg worker, UI, cleanup).
@@ -144,7 +145,7 @@ The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets an
 1. **User:** check `AI_MODEL_PRICES` in Railway and Trigger.dev against the 2027 prices.
 2. **Gemini:** ask the user before any new request. Retry once later; if it still returns 503, propose the fallback model from section 10 again. Then verify AI series, episodes, ideas and drafts.
 3. When funded: one real fal.ai clip from a scene's picture, including cancellation and the billed amount. Check two things no mock can show: that fal accepts pictures up to 15 MB (its page names no limit), and that the result comes from `*.fal.media`. fal's example shows a `storage.googleapis.com` link, which the worker would refuse after fal has billed it.
-4. Generated voice-over: **the user** adds the `gemini-3.8-flash-tts` price in Railway and Trigger.dev and `GEMINI_API_KEY` in Trigger.dev (see [OPERATIONS_LIMITS](OPERATIONS_LIMITS.md)); then, with approval, one real request to judge the Uzbek pronunciation and compare the billed tokens. After that, background music.
+4. Generated voice-over: **the user** adds the `gemini-3.8-flash-tts` price in Railway and Trigger.dev and `GEMINI_API_KEY` in Trigger.dev (see [OPERATIONS_LIMITS](OPERATIONS_LIMITS.md)); then, with approval, one real request to judge the Uzbek pronunciation and compare the billed tokens.
 5. Start the Meta app and access review early, since it can take weeks; then connect and Publish Now.
 6. Before launch: schedule the cleanup route, enforce the CSP, add error monitoring, move Clerk off development keys, legal review, and define the production environment.
 

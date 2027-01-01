@@ -145,7 +145,7 @@ export async function countStoryMedia(workspaceId: string) {
 /**
  * Removes files nobody can reach: abandoned uploads, files of deleted episodes
  * and, after two days, files no scene uses (an open editor may still attach
- * one). `everything` is for account deletion.
+ * one), except the music of the episode's latest Reel. `everything` is for account deletion.
  */
 export async function cleanupStoryMedia({ workspaceId, everything = false, limit = 100 }: { workspaceId?: string; everything?: boolean; limit?: number } = {}) {
   const storage = getObjectStorageConfig();
@@ -155,7 +155,9 @@ export async function cleanupStoryMedia({ workspaceId, everything = false, limit
         ${storyMedia.updatedAt} < now() - interval '2 days'
         and not exists (select 1 from story_episodes e where e.id = ${storyMedia.episodeId} and (
           e.scenes @> jsonb_build_array(jsonb_build_object('visualId', ${storyMedia.id}::text)) or e.scenes @> jsonb_build_array(jsonb_build_object('audioId', ${storyMedia.id}::text))))
-        and not exists (select 1 from reel_renders r where r.episode_id = ${storyMedia.episodeId} and r.status in ('queued', 'running'))
+        and not exists (select 1 from reel_renders r where r.episode_id = ${storyMedia.episodeId} and (r.status in ('queued', 'running') or (
+          r.input->'music'->>'mediaId' = ${storyMedia.id}::text
+          and not exists (select 1 from reel_renders later where later.episode_id = r.episode_id and later.created_at > r.created_at))))
       )
     ))`;
   const condition = and(workspaceId ? eq(storyMedia.workspaceId, workspaceId) : undefined, everything && workspaceId ? undefined : unused);

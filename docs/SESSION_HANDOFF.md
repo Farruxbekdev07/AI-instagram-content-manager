@@ -81,7 +81,7 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - Staging: <https://ai-instagram-content-manager-staging.up.railway.app>. Deploy of `20b671f` succeeded and `/api/health` returns `ok` [now]. Pushing this branch has triggered a staging deploy each time.
 - `production` shows a service "Online" [earlier]; its branch, version and variables are unknown.
 - The account is on the Trial plan, so check the remaining credit.
-- Variables were not read. No scheduler for the cleanup route is configured in this repository; whether one exists elsewhere is unknown.
+- Variables were not read. Files are cleaned hourly by the Trigger.dev task `file-cleanup` (since 2027-01-01). No scheduler calls the cleanup route, so accounts past their recovery period are not purged; whether one exists elsewhere is unknown.
 - Useful log query: Observability, `logs{"ai-generation"}`.
 
 ## 7. Trigger.dev
@@ -147,7 +147,7 @@ The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets an
 3. When funded: one real fal.ai clip from a scene's picture, including cancellation and the billed amount. Check two things no mock can show: that fal accepts pictures up to 15 MB (its page names no limit), and that the result comes from `*.fal.media`. fal's example shows a `storage.googleapis.com` link, which the worker would refuse after fal has billed it.
 4. Generated voice-over: **the user** adds the `gemini-3.8-flash-tts` price in Railway and Trigger.dev and `GEMINI_API_KEY` in Trigger.dev (see [OPERATIONS_LIMITS](OPERATIONS_LIMITS.md)); then, with approval, one real request to judge the Uzbek pronunciation and compare the billed tokens.
 5. Start the Meta app and access review early, since it can take weeks; then connect and Publish Now.
-6. Before launch: schedule the cleanup route, enforce the CSP, add error monitoring, move Clerk off development keys, legal review, and define the production environment.
+6. Before launch: schedule account purging (the cleanup route), enforce the CSP, add error monitoring, move Clerk off development keys, legal review, and define the production environment.
 
 ## 13. Rules and constraints
 From the user:

@@ -28,7 +28,7 @@ Without a database or FFmpeg the tests that need them are skipped, not failed: r
 | Scene clips and animated pictures | PostgreSQL, job runner | fal.ai, storage, Trigger.dev |
 | Generated voice-over | PostgreSQL, job runner | Gemini TTS, storage, Trigger.dev |
 | Reel assembly: subtitles, voices, background music | FFmpeg | – |
-| Reel requests, uploads, cleanup, cancellation | PostgreSQL | Storage, Trigger.dev |
+| Reel requests, uploads, scheduled cleanup, cancellation | PostgreSQL | Storage, Trigger.dev |
 | Editor and Reel panel behaviour | React in jsdom | Server actions |
 
 `npm run dev` also runs the app in a browser, but it uses the services named in `.env.local` (sign-in, database, storage). Check that they are development ones first; an agent must not open that file.

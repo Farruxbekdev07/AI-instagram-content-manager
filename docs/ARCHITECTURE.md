@@ -11,7 +11,7 @@ Browser
         -> content, AI generation (Gemini adapter), video
      -> PostgreSQL via Drizzle
      -> private S3-compatible storage (presigned URLs)
-External scheduler (not configured) -> cleanup route
+Trigger.dev schedule (hourly) -> file cleanup; external scheduler (not configured) -> cleanup route
 ```
 All work runs inside a request.
 
@@ -72,7 +72,8 @@ Scene files no scene uses are deleted two days after their last change by the cl
 ## Operations
 - `/api/cron/cleanup-video-assets`: `GET` or `POST` with `Authorization: Bearer <CRON_SECRET>`.
 - `/api/health`: public; returns `ok` or `unavailable` (database reachability only).
-- The cleanup route also purges accounts past their recovery period and prunes rate-limit counters. Nothing runs unless a scheduler calls it (at least daily for purging; every 15 minutes suits video cleanup). `CLERK_SECRET_KEY` must be allowed to delete users.
+- `trigger/cleanup.ts` runs `src/server/cleanup.ts` every hour at minute 17: abandoned uploads, videos the user deleted, scene files unused for two days, and old rate-limit counters. At most 100 videos and 100 scene files per run. It needs only `DATABASE_URL` and `S3_*`, which the worker has, and does not depend on Railway.
+- The cleanup route does the same and also purges accounts past their recovery period. **Account purging is not scheduled**: it needs `CLERK_SECRET_KEY`, which the worker does not have, so a scheduler must call the route at least daily before launch. `CLERK_SECRET_KEY` must be allowed to delete users.
 - Security headers are set in `next.config.ts`. The full Content-Security-Policy (`src/server/security-policy.ts`, via Clerk middleware) is report-only until `CSP_ENFORCE=true`; check sign-in, upload and playback first. Its script rules allow inline scripts, so it is not a strict policy.
 - `src/instrumentation.ts` logs unhandled server errors with their digest, which the error page shows as a reference. Forward them to a monitoring service there.
 - AI prompts carry only creator-preference and idea text fields, never database IDs.

@@ -46,7 +46,8 @@ The sections below are the engineering checklists behind these milestones.
 - [x] Write rate limits, paged lists, report-only Content-Security-Policy
 - [ ] Apply migration 0002 to staging, set budgets and model prices
 - [ ] Verify and then enforce the Content-Security-Policy
-- [ ] Choose a hosting platform and schedule cleanup
+- [x] Schedule file cleanup (hourly, Trigger.dev)
+- [ ] Choose a hosting platform and schedule account purging
 - [ ] Verify Clerk, Neon, Gemini, and the storage bucket in staging
 - [ ] Error monitoring and alerts
 - [ ] Legal review of the draft privacy policy and terms, retention periods and data residency

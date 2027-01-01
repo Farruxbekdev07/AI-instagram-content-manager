@@ -42,7 +42,7 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | Storyboard editor | Done | Works [earlier] |
 | Script and `.srt` export | Done | [unverified] |
 | Scene picture and clip upload | Done | Works [earlier] |
-| Scene voice-over upload | Done | [unverified]; covered by tests |
+| Scene voice-over upload | Done | Works: a 7-second sound stretched a 5-second scene, and the Reel carries it (2027-01-01) |
 | Reel assembly with subtitles | Done | Works, picture + clip, no voice-over [earlier] |
 | Video library: upload, preview, caption, download, delete | Done | Assembled Reel appears there [earlier]; direct upload [unverified] |
 | Scene clips from the storyboard | Done against mocks, needs a Trigger.dev deploy | Never run |
@@ -122,7 +122,7 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - Gemini 3.8 and 3.6 Flash prices double on **2027-01-01** to 1.50 input and 7.50 output per million tokens. If Railway or Trigger.dev still hold 0.75 and 3.75, spending is under-counted. Current values unknown.
 - React #418 and `parentNode` errors, seen now and then on staging `/dashboard` and `/stories`: Clerk's `UserButton` renders an element during hydration if its script loaded before React. Fixed with `AfterHydration`, reproduced in a test; seven loads on staging afterwards showed no error.
 - `npm audit` lists 5 new advisories in development dependencies only (`npm audit --omit=dev`, the CI check, is clean).
-- Test data on staging: series "SINOV Reel", its two scene files and one video. Delete only if the user asks.
+- Test data on staging: series "SINOV Reel", its three scene files (one is a test tone on scene 1) and two videos. Delete only if the user asks.
 - Content-Security-Policy is report-only until `CSP_ENFORCE=true`.
 
 ## 11. Environment variables (names only)
@@ -142,11 +142,10 @@ The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets an
 ## 12. Next steps, in order
 1. **User:** check `AI_MODEL_PRICES` in Railway and Trigger.dev against the 2027 prices.
 2. **Gemini:** ask the user before any new request. Retry once later; if it still returns 503, propose the fallback model from section 10 again. Then verify AI series, episodes, ideas and drafts.
-3. Verify a voice-over scene on staging; it needs no paid service.
-4. When funded: one real fal.ai clip from a scene's picture, including cancellation and the billed amount. Check two things no mock can show: that fal accepts pictures up to 15 MB (its page names no limit), and that the result comes from `*.fal.media`. fal's example shows a `storage.googleapis.com` link, which the worker would refuse after fal has billed it.
-5. Generated voice-over and background music.
-6. Start the Meta app and access review early, since it can take weeks; then connect and Publish Now.
-7. Before launch: schedule the cleanup route, enforce the CSP, add error monitoring, move Clerk off development keys, legal review, and define the production environment.
+3. When funded: one real fal.ai clip from a scene's picture, including cancellation and the billed amount. Check two things no mock can show: that fal accepts pictures up to 15 MB (its page names no limit), and that the result comes from `*.fal.media`. fal's example shows a `storage.googleapis.com` link, which the worker would refuse after fal has billed it.
+4. Generated voice-over and background music.
+5. Start the Meta app and access review early, since it can take weeks; then connect and Publish Now.
+6. Before launch: schedule the cleanup route, enforce the CSP, add error monitoring, move Clerk off development keys, legal review, and define the production environment.
 
 ## 13. Rules and constraints
 From the user:

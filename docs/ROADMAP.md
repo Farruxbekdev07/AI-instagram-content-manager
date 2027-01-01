@@ -13,7 +13,7 @@ Priorities for the AI Instagram Video Studio MVP, in order.
 - [ ] Verify story generation with a real Gemini key in staging (needs migration `0006`)
 - [x] Attach a picture or clip and a voice-over to every scene and join them into one Reel with subtitles
 - [x] Verify Reel assembly in staging: a picture and a clip with subtitles
-- [ ] Verify a scene with a voice-over in staging
+- [x] Verify a scene with a voice-over in staging
 - [x] Generate scene clips from the storyboard without leaving the episode (tested against mocks)
 - [x] Animate a scene's own picture (image to video; tested against mocks)
 - [ ] Generated voice-over, and background music

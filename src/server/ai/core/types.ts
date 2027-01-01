@@ -57,7 +57,7 @@ export type StructuredRequest<T> = {
 };
 export type StructuredResult<T> = { data: T; model: string; latencyMs: number; modelVersion?: string };
 
-/** For services that finish later (video, avatar, long audio). No adapter implements this yet. */
+/** For services that run as background jobs (video, speech, avatar). */
 export type OperationState<O> =
   | { status: "running" }
   | { status: "succeeded"; output: O; units: UsageUnits }
@@ -72,8 +72,10 @@ export type AsyncOperations<I = unknown, O = unknown> = {
    * `idempotencyKey`. Otherwise a start with an unknown outcome is never repeated.
    */
   idempotentStart: boolean;
-  /** Throw `AiProviderError`; a 4xx `httpStatus` means nothing was started. */
-  start(request: { model: string; input: I; idempotencyKey: string; correlationId: string }): Promise<{ operationId: string }>;
+  /** True if an HTTP error, 5xx included, always means nothing was started or billed, so the start may be repeated. */
+  httpErrorsAreUnbilled?: boolean;
+  /** Throw `AiProviderError`; a 4xx `httpStatus` or the stage `not_sent` means nothing was started. `idempotencyKey` is the job's ID. */
+  start(request: { model: string; input: I; workspaceId: string; idempotencyKey: string; correlationId: string }): Promise<{ operationId: string }>;
   check(request: { model: string; operationId: string; input: I; correlationId: string }): Promise<OperationState<O>>;
   /** `billed: false` only when the provider confirms there is no charge. */
   cancel?(request: { model: string; operationId: string; correlationId: string }): Promise<{ billed: boolean }>;

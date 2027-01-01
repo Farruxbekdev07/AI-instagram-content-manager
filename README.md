@@ -6,7 +6,7 @@
 - Creator profile, saved ideas, drafts with revision history
 - Gemini-backed idea and content generation
 - Story studio: animated episodic Reel series, planned by AI or written by hand, with consistent characters and visual style, editable storyboards, video prompts, script and `.srt` export (Uzbek, Russian, English content)
-- Scene clips: generate a clip for a storyboard scene, from its prompt or its own picture, without leaving the episode (needs fal.ai, tested against mocks only)
+- Scene clips: generate a clip for a storyboard scene, from its prompt or its own picture, and a voice-over from its narration, without leaving the episode (needs fal.ai, tested against mocks only)
 - Reel assembly: attach a picture or clip and a voice-over to each scene and join them into one vertical video with subtitles (needs private storage and Trigger.dev)
 - Private video library (upload, preview, caption and hashtags, download, delete)
 

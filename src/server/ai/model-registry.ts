@@ -28,6 +28,7 @@ const textModel = (provider: string, modelId: string, qualityRank: number | null
 export const MODEL_CATALOG: readonly ModelDefinition[] = [
   textModel("gemini", "gemini-3.8-flash", 100),
   textModel("gemini", "gemini-3.6-flash", 90),
+  { provider: "gemini", modelId: "gemini-3.8-flash-tts", qualityRank: 1, capabilities: ["audio-generation"], inputs: ["text"], outputs: ["audio"], limits: {}, status: "available" },
 ];
 
 const videoModel = (modelId: string, qualityRank: number, inputs: readonly Modality[]): ModelDefinition => ({
@@ -35,7 +36,7 @@ const videoModel = (modelId: string, qualityRank: number, inputs: readonly Modal
 });
 
 /**
- * The fixed text models plus the video endpoints the operator configured. Video
+ * The fixed Gemini models plus the video endpoints the operator configured. Video
  * model names live in the environment, so none is assumed here.
  */
 export function modelCatalog(env: Record<string, string | undefined> = process.env): readonly ModelDefinition[] {

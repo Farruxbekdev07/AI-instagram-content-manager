@@ -2,7 +2,8 @@ import "server-only";
 import { z } from "zod";
 import { logSafeDiagnostic } from "../core/diagnostics";
 import { AiProviderError } from "../core/errors";
-import type { CallUsage, ProviderAdapter, StructuredRequest, StructuredResult } from "../core/types";
+import type { AsyncOperations, CallUsage, ProviderAdapter, StructuredRequest, StructuredResult } from "../core/types";
+import { speechOperations } from "./gemini-speech";
 
 export { AiProviderError };
 
@@ -202,6 +203,7 @@ async function generateWithModel<T>(input: StructuredRequest<T>): Promise<Struct
 
 export const geminiAdapter: ProviderAdapter = {
   id: "gemini",
-  capabilities: ["structured-text"],
+  capabilities: ["structured-text", "audio-generation"],
   generateStructured: generateWithModel,
+  operations: speechOperations as unknown as AsyncOperations,
 };

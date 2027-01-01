@@ -63,6 +63,17 @@ A workspace has one owner today, so per-workspace limits are per-user limits.
 
 Text breaker state is per server instance and is lost on restart. For jobs, new work for a provider is refused when its last `AI_CIRCUIT_FAILURES` results within 5 minutes were all outages (read from the database). Text generation does not depend on Trigger.dev or any video provider.
 
+## Voice-overs (Gemini TTS)
+Tested against mocks; **no real request has been made yet**. The controls stay hidden until all of this is set:
+
+| Variable | Where | Meaning |
+|---|---|---|
+| `GEMINI_API_KEY` | web **and worker** | The same key as for text |
+| `AI_MODEL_PRICES` | web and worker | `"gemini-3.8-flash-tts":{"input":1,"output":18}`, USD per million tokens, [Google's page](https://ai.google.dev/gemini-api/docs/pricing) read 2027-01-01; **verify again before use** |
+| `AI_DAILY_VOICE_LIMIT` | web | Voice-overs per workspace per 24 hours (default 60) |
+
+Also needed: `TRIGGER_SECRET_KEY` and private storage, as for video. Without the key on the worker, a request fails and is not charged. Ten seconds of sound cost about $0.0045. The reservation assumes very slow reading (5 letters per second) and is replaced by the billed tokens; Google offers no confirmed cap on the length, so a runaway answer would be logged as `ai_usage_exceeded_reservation`.
+
 ## Video (fal.ai)
 Integrated and tested against mocks; **no real fal.ai request has been made yet**.
 

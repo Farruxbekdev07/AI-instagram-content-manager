@@ -73,35 +73,51 @@ export async function isStoryMediaFull(workspaceId: string): Promise<boolean> {
   return Number(stored.bytes) >= STORY_MEDIA_LIMIT_BYTES;
 }
 
-/**
- * Keeps a generated clip as a file of its episode and gives it to its scene,
- * in place of the picture it was made from (`sourceId`), unless the scene got
- * another file meanwhile. The file has the job's ID, so
- * repeating this after a crash stores it once.
- */
-export async function storeSceneClip({ workspaceId, jobId, episodeId, sceneId, sourceId, bytes, correlationId }: { workspaceId: string; jobId: string; episodeId: string; sceneId: string; sourceId?: string; bytes: Uint8Array; correlationId: string }): Promise<{ mediaId: string }> {
-  const storageKey = `workspaces/${workspaceId}/story-media/${jobId}.mp4`;
-  const episode = and(eq(storyEpisodes.workspaceId, workspaceId), eq(storyEpisodes.id, episodeId));
-  const media = await getDb().transaction(async (tx) => {
-    // Locked, so the episode cannot be deleted before the row that refers to it exists.
-    const [found] = await tx.select({ id: storyEpisodes.id }).from(storyEpisodes).where(episode).for("share");
-    if (found) await tx.insert(storyMedia).values({ id: jobId, workspaceId, episodeId, kind: "visual", storageKey, contentType: "video/mp4", sizeBytes: bytes.byteLength }).onConflictDoNothing({ target: storyMedia.id });
-    return (await tx.select({ status: storyMedia.status }).from(storyMedia).where(inWorkspace(workspaceId, jobId)))[0];
-  });
-  if (media?.status === "uploaded") return { mediaId: jobId };
-  if (media?.status !== "pending") throw outputFailure(correlationId, "output_discarded");
+const episodeOf = (workspaceId: string, episodeId: string) => and(eq(storyEpisodes.workspaceId, workspaceId), eq(storyEpisodes.id, episodeId));
+export const sceneFileKey = (workspaceId: string, jobId: string, type: MediaType) => `workspaces/${workspaceId}/story-media/${jobId}.${MEDIA_TYPES[type].extension}`;
 
-  await putGeneratedVideo(storageKey, bytes, correlationId);
-  await getDb().transaction(async (tx) => {
-    const [current] = await tx.select({ scenes: storyEpisodes.scenes }).from(storyEpisodes).where(episode).for("update");
-    const [stored] = await tx.update(storyMedia).set({ status: "uploaded", sizeBytes: bytes.byteLength }).where(and(inWorkspace(workspaceId, jobId), eq(storyMedia.status, "pending"))).returning({ id: storyMedia.id });
-    if (!stored) throw outputFailure(correlationId, "output_discarded");
-    const waiting = (scene: StoryScene) => scene.id === sceneId && scene.visualId === sourceId;
-    if (!current?.scenes.some(waiting)) return;
-    await tx.update(storyEpisodes).set({ scenes: current.scenes.map((scene) => (waiting(scene) ? { ...scene, visualId: jobId } : scene)) }).where(episode);
-    // Starts the two days in which the user can go back to the picture.
-    if (sourceId) await tx.update(storyMedia).set({ updatedAt: new Date() }).where(inWorkspace(workspaceId, sourceId));
+/**
+ * The row of a generated file, made before the object so that cleanup finds both.
+ * It has the job's ID, so repeating this makes one. Undefined: the episode is gone.
+ */
+export async function reserveSceneFile({ workspaceId, jobId, episodeId, type, sizeBytes }: { workspaceId: string; jobId: string; episodeId: string; type: MediaType; sizeBytes: number }) {
+  return getDb().transaction(async (tx) => {
+    // Locked, so the episode cannot be deleted before the row that refers to it exists.
+    const [found] = await tx.select({ id: storyEpisodes.id }).from(storyEpisodes).where(episodeOf(workspaceId, episodeId)).for("share");
+    if (found) await tx.insert(storyMedia).values({ id: jobId, workspaceId, episodeId, kind: MEDIA_TYPES[type].kind, storageKey: sceneFileKey(workspaceId, jobId, type), contentType: type, sizeBytes }).onConflictDoNothing({ target: storyMedia.id });
+    return (await tx.select({ status: storyMedia.status }).from(storyMedia).where(inWorkspace(workspaceId, jobId)))[0]?.status;
   });
+}
+
+/**
+ * Marks a generated file as stored and gives it to its scene, in place of the
+ * file it was made from or replaces (`sourceId`), unless the scene got another
+ * one meanwhile. False if the file was discarded.
+ */
+export async function finishSceneFile({ workspaceId, jobId, episodeId, sceneId, sourceId, slot, sizeBytes }: { workspaceId: string; jobId: string; episodeId: string; sceneId: string; sourceId?: string; slot: "visualId" | "audioId"; sizeBytes: number }): Promise<boolean> {
+  const episode = episodeOf(workspaceId, episodeId);
+  return getDb().transaction(async (tx) => {
+    const [current] = await tx.select({ scenes: storyEpisodes.scenes }).from(storyEpisodes).where(episode).for("update");
+    const [stored] = await tx.update(storyMedia).set({ status: "uploaded", sizeBytes }).where(and(inWorkspace(workspaceId, jobId), eq(storyMedia.status, "pending"))).returning({ id: storyMedia.id });
+    // A repeat after the first one was committed has nothing left to do.
+    if (!stored) return (await tx.select({ status: storyMedia.status }).from(storyMedia).where(inWorkspace(workspaceId, jobId)))[0]?.status === "uploaded";
+    const waiting = (scene: StoryScene) => scene.id === sceneId && scene[slot] === sourceId;
+    if (!current?.scenes.some(waiting)) return true;
+    await tx.update(storyEpisodes).set({ scenes: current.scenes.map((scene) => (waiting(scene) ? { ...scene, [slot]: jobId } : scene)) }).where(episode);
+    // Starts the two days in which the user can go back to the earlier file.
+    if (sourceId) await tx.update(storyMedia).set({ updatedAt: new Date() }).where(inWorkspace(workspaceId, sourceId));
+    return true;
+  });
+}
+
+/** Keeps a generated clip as a file of its episode and gives it to its scene. Safe to repeat after a crash. */
+export async function storeSceneClip({ workspaceId, jobId, episodeId, sceneId, sourceId, bytes, correlationId }: { workspaceId: string; jobId: string; episodeId: string; sceneId: string; sourceId?: string; bytes: Uint8Array; correlationId: string }): Promise<{ mediaId: string }> {
+  const sizeBytes = bytes.byteLength;
+  const status = await reserveSceneFile({ workspaceId, jobId, episodeId, type: "video/mp4", sizeBytes });
+  if (status === "uploaded") return { mediaId: jobId };
+  if (status !== "pending") throw outputFailure(correlationId, "output_discarded");
+  await putGeneratedVideo(sceneFileKey(workspaceId, jobId, "video/mp4"), bytes, correlationId);
+  if (!(await finishSceneFile({ workspaceId, jobId, episodeId, sceneId, sourceId, slot: "visualId", sizeBytes }))) throw outputFailure(correlationId, "output_discarded");
   return { mediaId: jobId };
 }
 

@@ -44,11 +44,11 @@ export async function fetchGeneratedVideo(url: string, correlationId: string): P
   }
 }
 
-/** Writes a finished video to private storage; repeating it after a crash is harmless. */
-export async function putGeneratedVideo(storageKey: string, bytes: Uint8Array, correlationId: string): Promise<void> {
+/** Writes a finished file to private storage; repeating it after a crash is harmless. */
+export async function putGeneratedVideo(storageKey: string, bytes: Uint8Array, correlationId: string, contentType = "video/mp4"): Promise<void> {
   try {
-    const url = createPresignedObjectUrl(getObjectStorageConfig(), { key: storageKey, method: "PUT", contentType: "video/mp4", contentLength: bytes.byteLength, ifNoneMatch: true, expiresSeconds: 600 });
-    const response = await fetch(url, { method: "PUT", headers: { "content-type": "video/mp4", "if-none-match": "*" }, body: bytes as BodyInit, signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) });
+    const url = createPresignedObjectUrl(getObjectStorageConfig(), { key: storageKey, method: "PUT", contentType, contentLength: bytes.byteLength, ifNoneMatch: true, expiresSeconds: 600 });
+    const response = await fetch(url, { method: "PUT", headers: { "content-type": contentType, "if-none-match": "*" }, body: bytes as BodyInit, signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) });
     // 412: an earlier attempt already wrote the object.
     if (!response.ok && response.status !== 412) throw outputFailure(correlationId, "output_storage", true);
   } catch (error) {

@@ -10,6 +10,20 @@ export const SOURCE_TYPES = {
   literary: "Literary work",
 } as const;
 
+/** Narrators for generated voice-overs, by their name at the provider. */
+export const VOICES = {
+  Sulafat: "Warm, female",
+  Gacrux: "Mature, female",
+  Leda: "Youthful, female",
+  Kore: "Firm, female",
+  Algieba: "Smooth, male",
+  Achird: "Friendly, male",
+  Charon: "Informative, male",
+  Puck: "Upbeat, male",
+} as const;
+export type Voice = keyof typeof VOICES;
+export const voiceOf = (name: string | null | undefined): Voice => (name && Object.hasOwn(VOICES, name) ? (name as Voice) : "Sulafat");
+
 export const VISUAL_STYLES = {
   storybook: { label: "Warm storybook", prompt: "2D storybook illustration, soft watercolour textures, warm golden light, gentle outlines" },
   animated_3d: { label: "3D animation", prompt: "stylised 3D animated film look, rounded shapes, soft cinematic lighting, rich colour" },

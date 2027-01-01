@@ -113,7 +113,7 @@ export async function enqueueGeneration(
       eq(generationJobs.workspaceId, workspaceId), eq(generationJobs.kind, kind), gt(generationJobs.createdAt, new Date(Date.now() - 24 * 60 * 60_000)),
       or(notInArray(generationJobs.status, ["failed", "canceled"]), isNotNull(generationJobs.startRequestedAt)),
     ));
-    if (today.total >= operationalLimit("AI_DAILY_JOB_LIMIT")) throw new JobError("daily_limit");
+    if (today.total >= operationalLimit(kind === "audio_generation" ? "AI_DAILY_VOICE_LIMIT" : "AI_DAILY_JOB_LIMIT")) throw new JobError("daily_limit");
     // Backpressure per provider across all workspaces. Expired jobs do not hold a place.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('ai-jobs:global', 0))`);
     const [queued] = await tx.select({ total: count() }).from(generationJobs)

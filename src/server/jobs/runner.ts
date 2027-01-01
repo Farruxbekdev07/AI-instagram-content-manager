@@ -26,7 +26,8 @@ export type RunnerContext = {
 export type RunResult = "finished" | "busy" | "missing";
 
 /** Nothing was started: the provider refused the request, or it was never sent. */
-const rejected = (error: unknown): error is AiProviderError => error instanceof AiProviderError && (error.stage === "configuration" || (error.httpStatus !== undefined && error.httpStatus >= 400 && error.httpStatus < 500));
+const rejected = (error: unknown, operations: AsyncOperations): error is AiProviderError => error instanceof AiProviderError
+  && (["configuration", "not_sent"].includes(error.stage) || (error.httpStatus !== undefined && error.httpStatus >= 400 && (error.httpStatus < 500 || Boolean(operations.httpErrorsAreUnbilled))));
 const retryable = (error: unknown) => !(error instanceof AiProviderError) || error.retryable;
 const category = (error: unknown) => (error instanceof AiProviderError ? `${error.stage}${error.httpStatus ? `_${error.httpStatus}` : ""}` : "unexpected");
 
@@ -105,10 +106,10 @@ async function start(job: Job, operations: AsyncOperations, context: RunnerConte
 
   let operationId: string;
   try {
-    ({ operationId } = await operations.start({ model: job.model, input: job.input, idempotencyKey: job.id, correlationId: job.correlationId }));
+    ({ operationId } = await operations.start({ model: job.model, input: job.input, workspaceId: job.workspaceId, idempotencyKey: job.id, correlationId: job.correlationId }));
   } catch (error) {
     // Refused outright, and no earlier attempt either: nothing is running or billed.
-    const refused = rejected(error) && !job.startRequestedAt;
+    const refused = rejected(error, operations) && !job.startRequestedAt;
     if (refused) await updateHeld(marked, context.token, { startRequestedAt: null });
     if (retryable(error) && (refused || operations.idempotentStart)) throw error;
     return finished(marked, { status: "failed", errorCategory: refused || operations.idempotentStart ? category(error) : `start_outcome_unknown:${category(error)}` });

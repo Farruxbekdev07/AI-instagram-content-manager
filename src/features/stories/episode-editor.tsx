@@ -9,9 +9,11 @@ import { saveEpisodeAction } from "./actions";
 import type { SceneMedia } from "./media-types";
 import { field } from "./new-series-form";
 import { ReelPanel } from "./reel-panel";
-import { SceneClip, useSceneClips } from "./scene-clips";
+import type { SceneVoiceView } from "@/server/scene-voices";
+import { SceneClip, useSceneJobs } from "./scene-clips";
 import { SceneFile } from "./scene-files";
-import { composeScenePrompt, totalSeconds } from "./story-format";
+import { SceneVoice } from "./scene-voice";
+import { composeScenePrompt, totalSeconds, voiceOf } from "./story-format";
 
 const MAX_SCENES = 12;
 
@@ -22,9 +24,11 @@ type Props = {
   reel?: { media: SceneMedia[]; reels: ReelView[] };
   /** Absent when this server cannot generate clips. */
   clips?: { durations: number[]; acceptsImage: boolean; initial: SceneClipView[] };
+  /** Absent when this server cannot generate voice-overs. Newest first. */
+  voices?: SceneVoiceView[];
 };
 
-export function EpisodeEditor({ series, episode, reel, clips }: Props) {
+export function EpisodeEditor({ series, episode, reel, clips, voices }: Props) {
   const [title, setTitle] = useState(episode.title);
   const [summary, setSummary] = useState(episode.summary);
   // A stable key per row, so removing one does not move text into another.
@@ -34,6 +38,7 @@ export function EpisodeEditor({ series, episode, reel, clips }: Props) {
   const [dirty, setDirty] = useState(false);
   const [savedScenes, setSavedScenes] = useState(episode.scenes.length);
   const [media, setMedia] = useState(() => new Map((reel?.media ?? []).map((item) => [item.id, item])));
+  const [voice, setVoice] = useState(() => voiceOf(voices?.[0]?.voice));
   const [uploads, setUploads] = useState(0);
   const [copied, setCopied] = useState<number | null>(null);
   const [state, setState] = useState<FormActionState>({ status: "idle" });
@@ -52,15 +57,19 @@ export function EpisodeEditor({ series, episode, reel, clips }: Props) {
     if (file) setMedia((current) => new Map(current).set(file.id, file));
     changeScene(key, { [slot]: file?.id });
   };
-  // The server has normally given the clip to the saved scene already; the open editor follows.
-  const generated = useSceneClips(episode.id, clips?.initial ?? [], (clip) => {
-    const file = clip.media;
+  // The server has normally given the file to the saved scene already; the open editor follows.
+  const follow = (slot: "visualId" | "audioId") => (job: SceneClipView) => {
+    const file = job.media;
     if (!file) return;
     setMedia((current) => new Map(current).set(file.id, file));
-    setScenes((current) => current.map((scene) => (scene.id === clip.sceneId && (scene.visualId ?? null) === clip.sourceId ? { ...scene, visualId: file.id } : scene)));
+    setScenes((current) => current.map((scene) => (scene.id === job.sceneId && (scene[slot] ?? null) === job.sourceId ? { ...scene, [slot]: file.id } : scene)));
     revision.current += 1;
-    if (!clip.attached) setDirty(true);
-  });
+    if (!job.attached) setDirty(true);
+  };
+  const clipJobs = useSceneJobs(episode.id, "clips", clips?.initial ?? [], follow("visualId"));
+  const voiceJobs = useSceneJobs(episode.id, "voices", voices ?? [], follow("audioId"));
+  // Not an edit: the server has stored the ID already.
+  const identify = (key: number) => (id: string) => setScenes((current) => current.map((scene) => (scene.key === key ? { ...scene, id } : scene)));
   const countUpload = (busy: boolean) => setUploads((current) => current + (busy ? 1 : -1));
   const missing = scenes.findIndex((scene) => !scene.visualId);
   const blocked = uploads > 0 ? "Wait for the uploads to finish." : dirty ? "Save the episode first." : scenes.length === 0 ? "Add scenes first." : missing >= 0 ? `Add a picture or clip to scene ${missing + 1}.` : null;
@@ -116,11 +125,14 @@ export function EpisodeEditor({ series, episode, reel, clips }: Props) {
         <SceneFile episodeId={episode.id} kind="audio" label="Voice-over (optional)" media={scene.audioId ? media.get(scene.audioId) : undefined} onChange={attach(scene.key, "audioId")} onBusy={countUpload} />
       </div>}
       {reel && clips && <SceneClip
-        episodeId={episode.id} index={index} scene={scene} media={media} durations={clips.durations} acceptsImage={clips.acceptsImage} clip={generated.clips.find((clip) => clip.sceneId === scene.id)}
-        blocked={dirty || pending ? "Save the episode first." : null} onBusy={countUpload} refresh={generated.refresh}
-        // Not an edit: the server has stored the ID already.
-        onIdentified={(id) => setScenes((current) => current.map((item) => (item.key === scene.key ? { ...item, id } : item)))}
+        episodeId={episode.id} index={index} scene={scene} media={media} durations={clips.durations} acceptsImage={clips.acceptsImage} clip={clipJobs.jobs.find((job) => job.sceneId === scene.id)}
+        blocked={dirty || pending ? "Save the episode first." : null} onBusy={countUpload} refresh={clipJobs.refresh} onIdentified={identify(scene.key)}
         onUse={attach(scene.key, "visualId")}
+      />}
+      {reel && voices && <SceneVoice
+        episodeId={episode.id} index={index} scene={scene} media={media} job={voiceJobs.jobs.find((job) => job.sceneId === scene.id)} voice={voice} onVoice={setVoice}
+        blocked={dirty || pending ? "Save the episode first." : null} onBusy={countUpload} refresh={voiceJobs.refresh} onIdentified={identify(scene.key)}
+        onUse={attach(scene.key, "audioId")}
       />}
       <details className="rounded-xl bg-canvas p-3 text-sm">
         <summary className="cursor-pointer font-medium">Video prompt for this scene</summary>

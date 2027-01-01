@@ -213,7 +213,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("reels", () => {
     const abandoned = await prepareMediaAction({ episodeId, contentType: "image/jpeg", sizeBytes: 10 });
     const ids = async () => (await getDb().select({ id: storyMedia.id }).from(storyMedia).where(eq(storyMedia.workspaceId, workspaceId))).map((row) => row.id);
     expect(await cleanupStoryMedia({ workspaceId })).toEqual({ deleted: 0, failed: 0 });
-    const age = (interval: string) => getDb().update(storyMedia).set({ createdAt: sql`now() - ${interval}::interval` }).where(eq(storyMedia.workspaceId, workspaceId));
+    const age = (interval: string) => getDb().update(storyMedia).set({ createdAt: sql`now() - ${interval}::interval`, updatedAt: sql`now() - ${interval}::interval` }).where(eq(storyMedia.workspaceId, workspaceId));
     await age("3 hours");
     expect(await cleanupStoryMedia({ workspaceId })).toEqual({ deleted: 1, failed: 0 });
     expect(await ids()).not.toContain((abandoned as { mediaId: string }).mediaId);

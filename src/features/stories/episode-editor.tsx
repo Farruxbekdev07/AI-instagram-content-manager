@@ -21,7 +21,7 @@ type Props = {
   /** Absent when this server cannot assemble Reels. */
   reel?: { media: SceneMedia[]; reels: ReelView[] };
   /** Absent when this server cannot generate clips. */
-  clips?: { durations: number[]; initial: SceneClipView[] };
+  clips?: { durations: number[]; acceptsImage: boolean; initial: SceneClipView[] };
 };
 
 export function EpisodeEditor({ series, episode, reel, clips }: Props) {
@@ -57,7 +57,7 @@ export function EpisodeEditor({ series, episode, reel, clips }: Props) {
     const file = clip.media;
     if (!file) return;
     setMedia((current) => new Map(current).set(file.id, file));
-    setScenes((current) => current.map((scene) => (scene.id === clip.sceneId && !scene.visualId ? { ...scene, visualId: file.id } : scene)));
+    setScenes((current) => current.map((scene) => (scene.id === clip.sceneId && (scene.visualId ?? null) === clip.sourceId ? { ...scene, visualId: file.id } : scene)));
     revision.current += 1;
     if (!clip.attached) setDirty(true);
   });
@@ -115,8 +115,8 @@ export function EpisodeEditor({ series, episode, reel, clips }: Props) {
         <SceneFile episodeId={episode.id} kind="visual" label="Picture or clip" media={scene.visualId ? media.get(scene.visualId) : undefined} onChange={attach(scene.key, "visualId")} onBusy={countUpload} />
         <SceneFile episodeId={episode.id} kind="audio" label="Voice-over (optional)" media={scene.audioId ? media.get(scene.audioId) : undefined} onChange={attach(scene.key, "audioId")} onBusy={countUpload} />
       </div>}
-      {reel && clips && !scene.visualId && <SceneClip
-        episodeId={episode.id} index={index} scene={scene} durations={clips.durations} clip={generated.clips.find((clip) => clip.sceneId === scene.id)}
+      {reel && clips && <SceneClip
+        episodeId={episode.id} index={index} scene={scene} media={media} durations={clips.durations} acceptsImage={clips.acceptsImage} clip={generated.clips.find((clip) => clip.sceneId === scene.id)}
         blocked={dirty || pending ? "Save the episode first." : null} onBusy={countUpload} refresh={generated.refresh}
         // Not an edit: the server has stored the ID already.
         onIdentified={(id) => setScenes((current) => current.map((item) => (item.key === scene.key ? { ...item, id } : item)))}

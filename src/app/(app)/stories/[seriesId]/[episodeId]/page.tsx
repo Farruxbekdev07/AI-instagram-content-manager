@@ -18,7 +18,7 @@ async function loadProduction(workspaceId: string, episodeId: string) {
   try {
     const settings = sceneClipSettings();
     const [media, reels, clips] = await Promise.all([listEpisodeMedia(workspaceId, episodeId), listReels(workspaceId, episodeId), settings ? listSceneClips(workspaceId, episodeId) : []]);
-    return { reel: { media, reels }, clips: settings ? { durations: settings.durations, initial: clips } : undefined };
+    return { reel: { media, reels }, clips: settings ? { durations: settings.durations, acceptsImage: settings.acceptsImage, initial: clips } : undefined };
   } catch (error) {
     // Deployed before its migration.
     if (isMissingTable(error)) return {};

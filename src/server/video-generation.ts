@@ -57,8 +57,10 @@ export type VideoRequest = {
   aspectRatio: string;
   resolution: string;
   image?: Uint8Array;
+  /** A picture already in private storage, never taken from the client. It is kept afterwards. */
+  storedImageKey?: string;
   /** Set when the clip belongs to a storyboard scene instead of the library. */
-  scene?: { episodeId: string; sceneId: string };
+  scene?: { episodeId: string; sceneId: string; /** The scene's picture the clip starts from. */ sourceId?: string };
 };
 
 const jobByKey = (workspaceId: string, key: string) =>
@@ -69,7 +71,7 @@ const jobByKey = (workspaceId: string, key: string) =>
  * `dispatched: false` means the job is saved but the runner did not take it.
  */
 export async function startVideoGeneration(request: VideoRequest, deps: JobDeps = {}): Promise<{ jobId: string; repeated: true } | { jobId: string; repeated: false; dispatched: boolean }> {
-  const { workspaceId, requestKey, correlationId, image, ...settings } = request;
+  const { workspaceId, requestKey, correlationId, image, storedImageKey, ...settings } = request;
   const status = videoGenerationStatus();
   if (!status.ready) throw new JobError("unavailable");
   const idempotencyKey = `video:${requestKey}`;
@@ -78,7 +80,7 @@ export async function startVideoGeneration(request: VideoRequest, deps: JobDeps 
 
   const type = image ? imageType(image) : null;
   if (image && (!type || image.byteLength > MAX_INPUT_IMAGE_BYTES)) throw new VideoRequestError("Use a PNG, JPEG or WebP image of up to 2 MB.");
-  if (image && !status.acceptsImage) throw new VideoRequestError("The configured video model does not take an image.");
+  if ((image || storedImageKey) && !status.acceptsImage) throw new VideoRequestError("The configured video model does not take an image.");
   // Checked before anything is uploaded or reserved.
   const settingsCheck = falAdapter.operations!.inputSchema.safeParse(settings);
   if (!settingsCheck.success) throw new VideoRequestError(settingsCheck.error.issues[0]?.message ?? "Check the video settings.");
@@ -86,7 +88,7 @@ export async function startVideoGeneration(request: VideoRequest, deps: JobDeps 
   if (settings.scene && (await isStoryMediaFull(workspaceId))) throw new VideoRequestError("Your workspace has no space left for scene files. Delete series you no longer need.");
   if (!settings.scene && (await isVideoStorageFull(workspaceId))) throw new VideoRequestError("Your video storage is full. Delete videos you no longer need.");
 
-  const imageKey = image && type ? await storeInputImage(workspaceId, requestKey, image, type) : undefined;
+  const imageKey = image && type ? await storeInputImage(workspaceId, requestKey, image, type) : storedImageKey;
   const read = readVideoConfig();
   try {
     const job = await enqueueGeneration({

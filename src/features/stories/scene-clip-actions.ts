@@ -6,7 +6,7 @@ import { identifyScene, startSceneClip } from "@/server/scene-clips";
 import { videoRequestFailure } from "@/server/video-generation";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 
-const requestSchema = z.object({ episodeId: z.uuid(), index: z.number().int().min(0).max(100), sceneId: z.uuid().optional() });
+const requestSchema = z.object({ episodeId: z.uuid(), index: z.number().int().min(0).max(100), sceneId: z.uuid().optional(), visualId: z.uuid().optional() });
 
 /** Also returns the scene's ID, which it may have only just received, even if the clip could not start. */
 export async function generateSceneClipAction(input: z.input<typeof requestSchema>): Promise<{ sceneId?: string; error?: string }> {

@@ -17,7 +17,8 @@ const START_TIMEOUT_SECONDS = 1800;
 const OUTPUT_LIFETIME_SECONDS = 24 * 60 * 60;
 const IMAGE_URL_SECONDS = 2 * 60 * 60;
 
-export const INPUT_IMAGE_KEY = /^workspaces\/[0-9a-f-]{36}\/video-inputs\/[0-9a-f-]{36}\.(png|jpg|webp)$/;
+/** An uploaded starting image, or a picture of a storyboard scene. */
+export const INPUT_IMAGE_KEY = /^workspaces\/[0-9a-f-]{36}\/(?:video-inputs|story-media)\/[0-9a-f-]{36}\.(png|jpg|webp)$/;
 
 // Some endpoints cap characters, others UTF-8 bytes; Cyrillic is two bytes a letter.
 export const isPromptTooLong = (prompt: string) => prompt.length > 1500 || Buffer.byteLength(prompt) > 2000;
@@ -29,7 +30,7 @@ const inputShape = z.object({
   resolution: z.string(),
   imageKey: z.string().regex(INPUT_IMAGE_KEY).optional(),
   /** The storyboard scene the clip is for; without it the video goes to the library. Never sent to fal. */
-  scene: z.object({ episodeId: z.uuid(), sceneId: z.uuid() }).strict().optional(),
+  scene: z.object({ episodeId: z.uuid(), sceneId: z.uuid(), sourceId: z.uuid().optional() }).strict().optional(),
 }).strict();
 export type VideoInput = z.infer<typeof inputShape>;
 

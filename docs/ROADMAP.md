@@ -15,7 +15,7 @@ Priorities for the AI Instagram Video Studio MVP, in order.
 - [x] Verify Reel assembly in staging: a picture and a clip with subtitles
 - [ ] Verify a scene with a voice-over in staging
 - [x] Generate scene clips from the storyboard without leaving the episode (tested against mocks)
-- [ ] Animate a scene's own picture (image to video)
+- [x] Animate a scene's own picture (image to video; tested against mocks)
 - [ ] Generated voice-over, and background music
 
 ## M2 — Video generation

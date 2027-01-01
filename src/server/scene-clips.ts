@@ -1,13 +1,14 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
-import type { SceneMedia } from "@/features/stories/media-types";
+import { isClip, type SceneMedia } from "@/features/stories/media-types";
 import { clipSeconds, composeScenePrompt } from "@/features/stories/story-format";
 import { isPromptTooLong } from "./ai/providers/fal";
 import { getDb } from "./db/client";
 import { generationJobs, storyEpisodes, storyMedia, storySeries, type StoryCharacter, type StoryScene } from "./db/schema";
 import { cancelGeneration, JobError, type JobDeps } from "./jobs/service";
 import { ACTIVE } from "./jobs/store";
+import { findUploadedMedia } from "./story-media";
 import { failureMessage, startVideoGeneration, VideoRequestError, videoGenerationStatus, visibleStatus } from "./video-generation";
 
 const ASPECT_RATIO = "9:16";
@@ -17,16 +18,20 @@ const episodeIdOf = sql<string>`${generationJobs.input}->'scene'->>'episodeId'`;
 const sceneIdOf = sql<string>`${generationJobs.input}->'scene'->>'sceneId'`;
 
 /** What a scene clip can be here, or null when clips cannot be generated. */
-export function sceneClipSettings(): { durations: number[]; resolution: string } | null {
+export function sceneClipSettings(): { durations: number[]; resolution: string; acceptsImage: boolean } | null {
   const status = videoGenerationStatus();
   if (!status.ready || !status.aspectRatios.includes(ASPECT_RATIO)) return null;
-  return { durations: status.durations, resolution: status.resolutions.includes(RESOLUTION) ? RESOLUTION : status.resolutions[0] };
+  return { durations: status.durations, resolution: status.resolutions.includes(RESOLUTION) ? RESOLUTION : status.resolutions[0], acceptsImage: status.acceptsImage };
 }
 
 type IdentifiedScene = { workspaceId: string; episodeId: string; sceneId: string; scene: StoryScene; series: { visualStyle: string; characters: StoryCharacter[] } };
 
-/** Finds the scene as last saved and makes sure it has an ID the finished clip can return to. `workspaceId` comes from the session. */
-export async function identifyScene({ workspaceId, episodeId, index, sceneId: knownId }: { workspaceId: string; episodeId: string; index: number; sceneId?: string }): Promise<IdentifiedScene> {
+/**
+ * Finds the scene as last saved and makes sure it has an ID the finished clip can
+ * return to. `visualId` is the picture the user sees in it, so nobody pays for
+ * another kind of clip than they asked for. `workspaceId` comes from the session.
+ */
+export async function identifyScene({ workspaceId, episodeId, index, sceneId: knownId, visualId }: { workspaceId: string; episodeId: string; index: number; sceneId?: string; visualId?: string }): Promise<IdentifiedScene> {
   return getDb().transaction(async (tx) => {
     const [found] = await tx.select({ scenes: storyEpisodes.scenes, visualStyle: storySeries.visualStyle, characters: storySeries.characters })
       .from(storyEpisodes)
@@ -35,8 +40,7 @@ export async function identifyScene({ workspaceId, episodeId, index, sceneId: kn
       .for("update", { of: storyEpisodes });
     if (!found) throw new VideoRequestError("That episode is not available in this workspace.");
     const scene = found.scenes[index];
-    if (!scene || (knownId && scene.id !== knownId)) throw new VideoRequestError("This episode changed in another window. Reload the page and try again.");
-    if (scene.visualId) throw new VideoRequestError("This scene already has a picture or clip. Remove it and save first.");
+    if (!scene || (knownId && scene.id !== knownId) || scene.visualId !== visualId) throw new VideoRequestError("This episode changed in another window. Reload the page and try again.");
     const sceneId = scene.id ?? randomUUID();
     if (!scene.id) {
       await tx.update(storyEpisodes).set({ scenes: found.scenes.map((item, position) => (position === index ? { ...item, id: sceneId } : item)) })
@@ -50,6 +54,10 @@ export async function identifyScene({ workspaceId, episodeId, index, sceneId: kn
 export async function startSceneClip({ workspaceId, episodeId, sceneId, scene, series }: IdentifiedScene, correlationId: string, deps: JobDeps = {}): Promise<void> {
   const settings = sceneClipSettings();
   if (!settings) throw new JobError("unavailable");
+  const [source] = scene.visualId ? await findUploadedMedia(workspaceId, [scene.visualId]) : [];
+  if (scene.visualId && !source) throw new VideoRequestError("The picture of this scene is no longer available. Attach it again.");
+  if (source && isClip(source.contentType)) throw new VideoRequestError("This scene already has a clip. Remove it and save first.");
+  if (source && !settings.acceptsImage) throw new VideoRequestError("Pictures cannot be animated on this server yet.");
   const prompt = composeScenePrompt(series, scene);
   if (isPromptTooLong(prompt)) throw new VideoRequestError("The video prompt of this scene is too long. Shorten the visual description or choose fewer characters.");
 
@@ -65,18 +73,19 @@ export async function startSceneClip({ workspaceId, episodeId, sceneId, scene, s
     durationSeconds: clipSeconds(settings.durations, scene.durationSeconds),
     aspectRatio: ASPECT_RATIO,
     resolution: settings.resolution,
-    scene: { episodeId, sceneId },
+    ...(source ? { storedImageKey: source.storageKey } : {}),
+    scene: { episodeId, sceneId, ...(source ? { sourceId: source.id } : {}) },
   }, deps);
 }
 
-/** `media` is the finished file while it exists; `attached` says whether the saved scene uses it. */
-export type SceneClipView = { id: string; sceneId: string; status: string; message: string | null; media: SceneMedia | null; attached: boolean };
+/** `media` is the finished file while it exists, `sourceId` the picture it was made from; `attached` says whether the saved scene uses it. */
+export type SceneClipView = { id: string; sceneId: string; sourceId: string | null; status: string; message: string | null; media: SceneMedia | null; attached: boolean };
 
 /** The latest clip of every scene. */
 export async function listSceneClips(workspaceId: string, episodeId: string): Promise<SceneClipView[]> {
   const rows = await getDb()
     .selectDistinctOn([sceneIdOf], {
-      id: generationJobs.id, sceneId: sceneIdOf, status: generationJobs.status, errorCategory: generationJobs.errorCategory,
+      id: generationJobs.id, sceneId: sceneIdOf, sourceId: sql<string | null>`${generationJobs.input}->'scene'->>'sourceId'`, status: generationJobs.status, errorCategory: generationJobs.errorCategory,
       cancelRequestedAt: generationJobs.cancelRequestedAt, triggerRunId: generationJobs.triggerRunId,
       mediaId: storyMedia.id, kind: storyMedia.kind, contentType: storyMedia.contentType, scenes: storyEpisodes.scenes,
     })
@@ -88,6 +97,7 @@ export async function listSceneClips(workspaceId: string, episodeId: string): Pr
   return rows.map((row) => ({
     id: row.id,
     sceneId: row.sceneId,
+    sourceId: row.sourceId,
     status: visibleStatus(row),
     message: failureMessage(row.status, row.errorCategory),
     media: row.status === "succeeded" && row.mediaId ? { id: row.mediaId, kind: row.kind!, contentType: row.contentType! } : null,

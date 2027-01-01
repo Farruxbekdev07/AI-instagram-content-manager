@@ -14,7 +14,7 @@ import { clipSeconds } from "@/features/stories/story-format";
 import type { SceneClipView } from "@/server/scene-clips";
 
 const scene = { narration: "", onScreenText: "", visual: "A river", durationSeconds: 12, characterIds: [] };
-const clip = (values: Partial<SceneClipView>): SceneClipView => ({ id: "job-1", sceneId: "scene-1", status: "queued", message: null, media: null, attached: false, ...values });
+const clip = (values: Partial<SceneClipView>): SceneClipView => ({ id: "job-1", sceneId: "scene-1", sourceId: null, status: "queued", message: null, media: null, attached: false, ...values });
 const finished = clip({ status: "succeeded", media: { id: "job-1", kind: "visual", contentType: "video/mp4" }, attached: true });
 
 let container: HTMLDivElement;
@@ -36,8 +36,9 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const show = (initial: SceneClipView[] = [], sceneId?: string) => act(async () => root.render(
-  <EpisodeEditor series={{ visualStyle: "anime", characters: [] }} episode={{ id: "e1", title: "T1", summary: "", scenes: [{ ...scene, ...(sceneId ? { id: sceneId } : {}) }], caption: "", hashtags: [] }} reel={{ media: [], reels: [] }} clips={{ durations: [5, 8], initial }} />,
+const picture = { id: "pic-1", kind: "visual" as const, contentType: "image/png" };
+const show = (initial: SceneClipView[] = [], sceneId?: string, visualId?: string, acceptsImage = true) => act(async () => root.render(
+  <EpisodeEditor series={{ visualStyle: "anime", characters: [] }} episode={{ id: "e1", title: "T1", summary: "", scenes: [{ ...scene, ...(sceneId ? { id: sceneId } : {}), ...(visualId ? { visualId } : {}) }], caption: "", hashtags: [] }} reel={{ media: [picture], reels: [] }} clips={{ durations: [5, 8], acceptsImage, initial }} />,
 ));
 const button = (label: string) => [...container.querySelectorAll("button")].find((item) => item.textContent === label);
 const click = (label: string) => act(async () => button(label)!.click());
@@ -60,7 +61,7 @@ describe("scene clips in the editor", () => {
     expect(container.textContent).toContain("last frame is held");
     listed = [clip({})];
     await click("Generate clip");
-    expect(actions.generateSceneClipAction).toHaveBeenCalledWith({ episodeId: "e1", index: 0, sceneId: undefined });
+    expect(actions.generateSceneClipAction).toHaveBeenCalledWith({ episodeId: "e1", index: 0, sceneId: undefined, visualId: undefined });
     expect(container.textContent).toContain("Waiting to start…");
     listed = [finished];
     await poll();
@@ -90,6 +91,29 @@ describe("scene clips in the editor", () => {
     expect(container.textContent).toContain("Save the episode first.");
     await click("Use the generated clip");
     expect(container.querySelector('video[src*="job-1"]')).not.toBeNull();
+  });
+
+  it("animates the scene's picture and can go back to it", async () => {
+    actions.generateSceneClipAction.mockResolvedValue({ sceneId: "scene-1" });
+    await show([], undefined, "pic-1");
+    expect(button("Generate clip")).toBeUndefined();
+    listed = [clip({ sourceId: "pic-1" })];
+    await click("Animate this picture");
+    expect(actions.generateSceneClipAction).toHaveBeenCalledWith({ episodeId: "e1", index: 0, sceneId: undefined, visualId: "pic-1" });
+    listed = [{ ...finished, sourceId: "pic-1" }];
+    await poll();
+    expect(container.querySelector('video[src*="job-1"]')).not.toBeNull();
+    expect(container.textContent).not.toContain("Unsaved changes");
+    await click("Back to the picture");
+    expect(container.querySelector('img[src*="pic-1"]')).not.toBeNull();
+    expect(button("Use the generated clip")).toBeDefined();
+    expect((button("Animate this picture") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("offers no animation without a model for pictures", async () => {
+    await show([], undefined, "pic-1", false);
+    expect(button("Animate this picture")).toBeUndefined();
+    expect(button("Generate clip")).toBeUndefined();
   });
 
   it("shows why a clip failed and can cancel a running one", async () => {

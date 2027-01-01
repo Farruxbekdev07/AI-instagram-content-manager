@@ -75,10 +75,11 @@ export async function isStoryMediaFull(workspaceId: string): Promise<boolean> {
 
 /**
  * Keeps a generated clip as a file of its episode and gives it to its scene,
- * unless the scene got another file meanwhile. The file has the job's ID, so
+ * in place of the picture it was made from (`sourceId`), unless the scene got
+ * another file meanwhile. The file has the job's ID, so
  * repeating this after a crash stores it once.
  */
-export async function storeSceneClip({ workspaceId, jobId, episodeId, sceneId, bytes, correlationId }: { workspaceId: string; jobId: string; episodeId: string; sceneId: string; bytes: Uint8Array; correlationId: string }): Promise<{ mediaId: string }> {
+export async function storeSceneClip({ workspaceId, jobId, episodeId, sceneId, sourceId, bytes, correlationId }: { workspaceId: string; jobId: string; episodeId: string; sceneId: string; sourceId?: string; bytes: Uint8Array; correlationId: string }): Promise<{ mediaId: string }> {
   const storageKey = `workspaces/${workspaceId}/story-media/${jobId}.mp4`;
   const episode = and(eq(storyEpisodes.workspaceId, workspaceId), eq(storyEpisodes.id, episodeId));
   const media = await getDb().transaction(async (tx) => {
@@ -95,8 +96,11 @@ export async function storeSceneClip({ workspaceId, jobId, episodeId, sceneId, b
     const [current] = await tx.select({ scenes: storyEpisodes.scenes }).from(storyEpisodes).where(episode).for("update");
     const [stored] = await tx.update(storyMedia).set({ status: "uploaded", sizeBytes: bytes.byteLength }).where(and(inWorkspace(workspaceId, jobId), eq(storyMedia.status, "pending"))).returning({ id: storyMedia.id });
     if (!stored) throw outputFailure(correlationId, "output_discarded");
-    if (!current?.scenes.some((scene) => scene.id === sceneId && !scene.visualId)) return;
-    await tx.update(storyEpisodes).set({ scenes: current.scenes.map((scene) => (scene.id === sceneId && !scene.visualId ? { ...scene, visualId: jobId } : scene)) }).where(episode);
+    const waiting = (scene: StoryScene) => scene.id === sceneId && scene.visualId === sourceId;
+    if (!current?.scenes.some(waiting)) return;
+    await tx.update(storyEpisodes).set({ scenes: current.scenes.map((scene) => (waiting(scene) ? { ...scene, visualId: jobId } : scene)) }).where(episode);
+    // Starts the two days in which the user can go back to the picture.
+    if (sourceId) await tx.update(storyMedia).set({ updatedAt: new Date() }).where(inWorkspace(workspaceId, sourceId));
   });
   return { mediaId: jobId };
 }
@@ -132,7 +136,7 @@ export async function cleanupStoryMedia({ workspaceId, everything = false, limit
   const unused = sql`(
     ${storyMedia.createdAt} < now() - interval '1 hour' and (
       ${storyMedia.status} in ('pending', 'removing') or ${storyMedia.episodeId} is null or (
-        ${storyMedia.createdAt} < now() - interval '2 days'
+        ${storyMedia.updatedAt} < now() - interval '2 days'
         and not exists (select 1 from story_episodes e where e.id = ${storyMedia.episodeId} and (
           e.scenes @> jsonb_build_array(jsonb_build_object('visualId', ${storyMedia.id}::text)) or e.scenes @> jsonb_build_array(jsonb_build_object('audioId', ${storyMedia.id}::text))))
         and not exists (select 1 from reel_renders r where r.episode_id = ${storyMedia.episodeId} and r.status in ('queued', 'running'))

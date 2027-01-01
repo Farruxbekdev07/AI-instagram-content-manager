@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { cancelVideoAction } from "@/features/video-generation/actions";
 import type { StoryScene } from "@/server/db/schema";
 import type { SceneClipView } from "@/server/scene-clips";
-import type { SceneMedia } from "./media-types";
+import { isClip, type SceneMedia } from "./media-types";
 import { generateSceneClipAction } from "./scene-clip-actions";
 import { clipSeconds } from "./story-format";
 
@@ -47,7 +47,10 @@ type Props = {
   episodeId: string;
   index: number;
   scene: StoryScene;
+  /** The episode's files. */
+  media: Map<string, SceneMedia>;
   durations: number[];
+  acceptsImage: boolean;
   clip?: SceneClipView;
   /** Why a clip cannot be requested now. */
   blocked: string | null;
@@ -57,8 +60,8 @@ type Props = {
   refresh: () => Promise<void>;
 };
 
-/** Generates the clip of a scene that has no picture or clip yet. */
-export function SceneClip({ episodeId, index, scene, durations, clip, blocked, onBusy, onIdentified, onUse, refresh }: Props) {
+/** Generates the clip of a scene from its prompt, or from its picture if it has one. */
+export function SceneClip({ episodeId, index, scene, media, durations, acceptsImage, clip, blocked, onBusy, onIdentified, onUse, refresh }: Props) {
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState("");
   const seconds = clipSeconds(durations, scene.durationSeconds);
@@ -68,7 +71,7 @@ export function SceneClip({ episodeId, index, scene, durations, clip, blocked, o
     setProblem("");
     onBusy(true);
     try {
-      const result = await generateSceneClipAction({ episodeId, index, sceneId: scene.id });
+      const result = await generateSceneClipAction({ episodeId, index, sceneId: scene.id, visualId: scene.visualId });
       if (result.sceneId) onIdentified(result.sceneId);
       if (result.error) setProblem(result.error);
     } catch {
@@ -93,15 +96,26 @@ export function SceneClip({ episodeId, index, scene, durations, clip, blocked, o
     <span className="text-xs text-muted">It usually takes a few minutes. You can leave this page; the clip is added to the scene when it is ready.</span>
   </div>;
 
-  const media = clip?.media;
+  const visual = scene.visualId ? media.get(scene.visualId) : undefined;
+  const finished = clip?.media;
+  if (scene.visualId && (!visual || isClip(visual.contentType))) {
+    const picture = clip?.sourceId && finished?.id === scene.visualId ? media.get(clip.sourceId) : undefined;
+    return picture ? <div className="flex flex-wrap items-center gap-4 text-sm">
+      <button type="button" onClick={() => onUse(picture)} className="font-semibold text-brand">Back to the picture</button>
+      <span className="text-xs text-muted">The picture is kept for two days after the clip replaced it.</span>
+    </div> : null;
+  }
+  if (visual && !acceptsImage) return null;
+
   const message = problem || clip?.message;
+  const label = visual ? "Animate this picture" : clip ? "Generate again" : "Generate clip";
   return <div className="grid gap-1.5 text-sm">
     <div className="flex flex-wrap items-center gap-4">
-      <button type="button" onClick={() => void generate()} disabled={pending || Boolean(blocked)} className="rounded-xl border border-line px-3 py-2 font-medium disabled:opacity-60">{pending ? "Starting…" : clip ? "Generate again" : "Generate clip"}</button>
-      {media && <button type="button" onClick={() => onUse(media)} className="font-semibold text-brand">Use the generated clip</button>}
+      <button type="button" onClick={() => void generate()} disabled={pending || Boolean(blocked)} className="rounded-xl border border-line px-3 py-2 font-medium disabled:opacity-60">{pending ? "Starting…" : label}</button>
+      {finished && <button type="button" onClick={() => onUse(finished)} className="font-semibold text-brand">Use the generated clip</button>}
       {blocked && !pending && <span className="text-xs text-muted">{blocked}</span>}
     </div>
-    <span className="text-xs text-muted">Makes a {seconds}-second clip from the video prompt below, using your AI budget.{seconds < scene.durationSeconds ? " Its last frame is held until the scene ends." : ""}</span>
+    <span className="text-xs text-muted">{visual ? `Makes a ${seconds}-second clip that starts from this picture and replaces it` : `Makes a ${seconds}-second clip from the video prompt below`}, using your AI budget.{seconds < scene.durationSeconds ? " Its last frame is held until the scene ends." : ""}</span>
     {message && <span role="alert" className="text-xs text-red-600">{message}</span>}
   </div>;
 }

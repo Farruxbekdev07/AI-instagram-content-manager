@@ -18,21 +18,25 @@ import { getDb } from "@/server/db/client";
 import { aiUsage, generationJobs, storyEpisodes, storyMedia, storySeries, videoAssets, workspaces, type StoryScene } from "@/server/db/schema";
 import { runJob } from "@/server/jobs/runner";
 import { listSceneClips, sceneClipSettings } from "@/server/scene-clips";
+import { cleanupStoryMedia } from "@/server/story-media";
 import { listVideoJobs } from "@/server/video-generation";
 
 const MODEL = "acme/video/v1/text-to-video";
+const IMAGE_MODEL = "acme/video/v1/image-to-video";
 const MP4 = Uint8Array.from([0, 0, 0, 24, ...Buffer.from("ftypisom"), 1, 2, 3, 4]);
 
 /** fal and the bucket, both faked: no test reaches the network. */
 function fakeNetwork() {
   const objects = new Set<string>();
   const submitted: Record<string, unknown>[] = [];
+  const endpoints: string[] = [];
   const fal = { status: "COMPLETED", storagePut: 200, beforeDownload: async () => {} };
   vi.stubGlobal("fetch", vi.fn(async (input: string, init: RequestInit = {}) => {
     const { hostname, pathname } = new URL(input);
     const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     if (hostname === "storage.test") {
       if (init.method === "PUT" && fal.storagePut === 200) objects.add(pathname);
+      if (init.method === "DELETE") objects.delete(pathname);
       return new Response(null, { status: init.method === "PUT" ? fal.storagePut : 204 });
     }
     if (hostname === "v3b.fal.media") {
@@ -43,10 +47,11 @@ function fakeNetwork() {
     if (pathname.endsWith("/status")) return reply({ status: fal.status }, fal.status === "COMPLETED" ? 200 : 202);
     if (pathname.endsWith("/cancel")) return reply({});
     if (pathname.includes("/requests/")) return reply({ video: { url: "https://v3b.fal.media/files/out.mp4" } });
+    endpoints.push(pathname.slice(1));
     submitted.push(JSON.parse(init.body as string));
     return reply({ request_id: "req-1" });
   }));
-  return { fal, objects, submitted };
+  return { fal, objects, submitted, endpoints };
 }
 
 const scene = (values: Partial<StoryScene> = {}): StoryScene => ({ narration: "Salom", onScreenText: "", visual: "A quiet river", durationSeconds: 6, characterIds: ["c1"], ...values });
@@ -70,8 +75,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("scene clips", () => {
   beforeAll(() => { process.env.DATABASE_URL = process.env.TEST_DATABASE_URL; });
   beforeEach(() => {
     for (const [name, value] of Object.entries({
-      FAL_KEY: "fal-test-key", FAL_VIDEO_MODEL: MODEL, FAL_VIDEO_IMAGE_MODEL: "", FAL_VIDEO_DURATIONS: "5,8", FAL_VIDEO_RESOLUTIONS: "540p,720p", FAL_VIDEO_ASPECT_RATIOS: "16:9,9:16",
-      AI_MODEL_PRICES: JSON.stringify({ [MODEL]: { videoSecond: 0.05 } }), TRIGGER_SECRET_KEY: "tr_test",
+      FAL_KEY: "fal-test-key", FAL_VIDEO_MODEL: MODEL, FAL_VIDEO_IMAGE_MODEL: IMAGE_MODEL, FAL_VIDEO_DURATIONS: "5,8", FAL_VIDEO_RESOLUTIONS: "540p,720p", FAL_VIDEO_ASPECT_RATIOS: "16:9,9:16",
+      AI_MODEL_PRICES: JSON.stringify({ [MODEL]: { videoSecond: 0.05 }, [IMAGE_MODEL]: { videoSecond: 0.05 } }), TRIGGER_SECRET_KEY: "tr_test",
       S3_ENDPOINT: "https://storage.test", S3_REGION: "auto", S3_BUCKET: "private", S3_ACCESS_KEY_ID: "id", S3_SECRET_ACCESS_KEY: "secret",
     })) vi.stubEnv(name, value);
     network = fakeNetwork();
@@ -107,7 +112,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("scene clips", () => {
     expect(await mediaOf(workspaceId)).toMatchObject([{ id: job.id, episodeId, kind: "visual", status: "uploaded", sizeBytes: MP4.byteLength }]);
     expect(await getDb().select().from(videoAssets).where(eq(videoAssets.workspaceId, workspaceId))).toHaveLength(0);
     expect(await listVideoJobs(workspaceId)).toEqual([]);
-    expect(await listSceneClips(workspaceId, episodeId)).toEqual([{ id: job.id, sceneId, status: "succeeded", message: null, media: { id: job.id, kind: "visual", contentType: "video/mp4" }, attached: true }]);
+    expect(await listSceneClips(workspaceId, episodeId)).toEqual([{ id: job.id, sceneId, sourceId: null, status: "succeeded", message: null, media: { id: job.id, kind: "visual", contentType: "video/mp4" }, attached: true }]);
     expect((await getDb().select().from(aiUsage).where(eq(aiUsage.workspaceId, workspaceId))).map((row) => row.costMicros)).toEqual([400_000]);
     // The editor can save the scene with its new ID and clip.
     expect((await save(episodeId, await scenesOf(episodeId))).status).toBe("success");
@@ -130,7 +135,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("scene clips", () => {
     await run(again.id, workspaceId);
     expect(await scenesOf(episodeId)).toMatchObject([{ visualId: job.id }]);
     expect(await listSceneClips(workspaceId, episodeId)).toMatchObject([{ id: again.id, media: { id: again.id }, attached: false }]);
-    expect((await generateSceneClipAction({ episodeId, index: 0 })).error).toContain("already has a picture or clip");
+    expect((await generateSceneClipAction({ episodeId, index: 0, visualId: job.id })).error).toContain("already has a clip");
   });
 
   it("pays once for simultaneous clicks", async () => {
@@ -181,8 +186,62 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("scene clips", () => {
     expect(await getDb().select().from(aiUsage).where(eq(aiUsage.workspaceId, owner.workspaceId))).toHaveLength(1);
   });
 
+  /** An episode whose first scene has an uploaded picture. */
+  async function withPicture() {
+    const episode = await newEpisode();
+    const pictureId = randomUUID();
+    const storageKey = `workspaces/${episode.workspaceId}/story-media/${pictureId}.png`;
+    await getDb().insert(storyMedia).values({ id: pictureId, workspaceId: episode.workspaceId, episodeId: episode.episodeId, kind: "visual", storageKey, contentType: "image/png", sizeBytes: 9_000_000, status: "uploaded", createdAt: new Date(Date.now() - 9 * 86_400_000), updatedAt: new Date(Date.now() - 9 * 86_400_000) });
+    network.objects.add(`/private/${storageKey}`);
+    await save(episode.episodeId, [scene({ visualId: pictureId })]);
+    return { ...episode, pictureId, storageKey };
+  }
+
+  it("animates the scene's own picture, replaces it and keeps it for two more days", async () => {
+    const { workspaceId, episodeId, pictureId, storageKey } = await withPicture();
+    expect(await generateSceneClipAction({ episodeId, index: 0, visualId: pictureId })).toEqual({ sceneId: expect.any(String) });
+    const [job] = await jobsOf(workspaceId);
+    await run(job.id, workspaceId);
+    expect(network.endpoints).toEqual([IMAGE_MODEL]);
+    expect(network.submitted[0]).not.toHaveProperty("aspect_ratio");
+    expect(network.submitted[0].image_url).toContain(`/private/${storageKey}?`);
+    expect((await scenesOf(episodeId))[0].visualId).toBe(job.id);
+    expect(await listSceneClips(workspaceId, episodeId)).toMatchObject([{ id: job.id, sourceId: pictureId, attached: true }]);
+
+    // Nine days old, but only now unused.
+    await cleanupStoryMedia({ workspaceId });
+    expect(network.objects.has(`/private/${storageKey}`)).toBe(true);
+    await getDb().update(storyMedia).set({ updatedAt: new Date(Date.now() - 3 * 86_400_000) }).where(eq(storyMedia.id, pictureId));
+    expect(await cleanupStoryMedia({ workspaceId })).toEqual({ deleted: 1, failed: 0 });
+    expect(network.objects.has(`/private/${storageKey}`)).toBe(false);
+  });
+
+  it("leaves the scene alone when its picture was changed during the work, and keeps the picture of a failed clip", async () => {
+    const { workspaceId, episodeId, pictureId, storageKey } = await withPicture();
+    await generateSceneClipAction({ episodeId, index: 0, visualId: pictureId });
+    const [job] = await jobsOf(workspaceId);
+    const { visualId: _picture, ...empty } = (await scenesOf(episodeId))[0];
+    await save(episodeId, [empty]);
+    await run(job.id, workspaceId);
+    expect((await scenesOf(episodeId))[0].visualId).toBeUndefined();
+    expect(await listSceneClips(workspaceId, episodeId)).toMatchObject([{ media: { id: job.id }, attached: false }]);
+
+    await save(episodeId, [{ ...empty, visualId: pictureId }]);
+    vi.stubEnv("AI_WORKSPACE_DAILY_BUDGET_USD", "0.1");
+    expect((await generateSceneClipAction({ episodeId, index: 0, visualId: pictureId })).error).toContain("spending limit");
+    expect(network.objects.has(`/private/${storageKey}`)).toBe(true);
+  });
+
+  it("does not animate a picture unasked, or without a model for it", async () => {
+    const { workspaceId, episodeId, pictureId } = await withPicture();
+    expect((await generateSceneClipAction({ episodeId, index: 0 })).error).toContain("another window");
+    vi.stubEnv("FAL_VIDEO_IMAGE_MODEL", "");
+    expect((await generateSceneClipAction({ episodeId, index: 0, visualId: pictureId })).error).toContain("cannot be animated");
+    expect(await jobsOf(workspaceId)).toHaveLength(0);
+  });
+
   it("is offered only when the model makes vertical video", () => {
-    expect(sceneClipSettings()).toEqual({ durations: [5, 8], resolution: "720p" });
+    expect(sceneClipSettings()).toEqual({ durations: [5, 8], resolution: "720p", acceptsImage: true });
     vi.stubEnv("FAL_VIDEO_ASPECT_RATIOS", "16:9");
     expect(sceneClipSettings()).toBeNull();
     vi.stubEnv("FAL_KEY", "");

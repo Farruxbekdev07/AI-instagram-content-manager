@@ -4,7 +4,7 @@ Written 2026-12-31 from the repository, not from earlier reports. Each claim is 
 **[now]** checked while writing, **[earlier]** checked live in the previous session, **[unverified]** not checked.
 Re-check anything that can change (deploys, provider state, prices) before relying on it.
 
-**Update, 2026-12-31, later session:** scene clips are generated inside the episode (see [ARCHITECTURE](ARCHITECTURE.md#story-studio)). Tested against mocks only; not seen in a real browser or with fal.ai. No migration. The user reports deploying the tasks to the Trigger.dev staging environment; the version there was not read. On staging the button is shown and correctly disabled for an unsaved scene; no clip was requested. Sections 2 to 9 describe the state before this change unless they say otherwise.
+**Update, 2026-12-31, later session:** scene clips are generated inside the episode (see [ARCHITECTURE](ARCHITECTURE.md#story-studio)). Tested against mocks only; not seen in a real browser or with fal.ai. No migration. The worker with this change is live (Trigger.dev version 20261231.6, commit `c986900`). On staging the button is shown and correctly disabled for an unsaved scene; no clip was requested. Sections 2 to 9 describe the state before this change unless they say otherwise.
 
 ## 1. Overview, architecture, stack
 AI Instagram Video Studio for creators in Uzbekistan and Central Asia: idea → script → storyboard → video → export → publish. Flagship flow: **Story studio**, episodic animated Reel series from tales, legends or own ideas, with content in Uzbek, Russian or English.
@@ -85,9 +85,10 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 ## 7. Trigger.dev
 - `trigger.config.ts`: project from `TRIGGER_PROJECT_REF`, `react-server` condition, build extensions `ffmpeg()` and `fonts-noto-core`.
 - Tasks: `ai-generation-job` (3 per workspace, 5 attempts), `ai-job-reconciliation` (every 5 minutes), `reel-render` (`medium-1x`, 2 at once across all workspaces, 25 minutes, 2 attempts).
-- The user deployed the tasks for staging, and `reel-render` completed a real run in about 30 seconds [earlier]. The deployed version cannot be read from here: the `trigger` MCP server runs with `--dev-only`. Do not work around that.
-- **Every push of this branch deploys the tasks to the Trigger.dev `prod` environment**, through Trigger.dev's GitHub integration (seen in the check runs of `92187f7`, `20b671f`, `7a78b1b` and `c986900`). The user does not want this and is to turn it off in the Trigger.dev project settings. **Do not push until they confirm it is off.**
-- No push was seen deploying to `staging`: after changing `trigger/`, `trigger.config.ts` or server code they import, the user must run `npx trigger.dev@4.9.10 deploy --env staging`. Which environment the `TRIGGER_SECRET_KEY` on Railway staging belongs to is unknown.
+- `reel-render` completed a real run from the staging site (21 seconds) [earlier].
+- **The staging site uses the Trigger.dev environment named `prod`.** The project is on the Free plan, which has no staging environment; job IDs shown on the staging site appear among the `prod` runs (read in the dashboard, 2027-01-01).
+- Every push of `feat/mvp-foundation` deploys the tasks there through the GitHub integration (Project settings, Integrations, Production tracking branch). Without it the staging worker is updated only by `npx trigger.dev@4.9.10 deploy`, not by `--env staging`.
+- The user first asked to turn this off, believing `prod` was separate from staging. Ask for their decision before pushing. Before launch, real production needs its own environment or project.
 - Before editing Trigger.dev code, load the skill `trigger-authoring-tasks` (required by `CLAUDE.md`).
 
 ## 8. Cloudflare R2
@@ -142,7 +143,7 @@ The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets an
 1. **User:** check `AI_MODEL_PRICES` in Railway and Trigger.dev against the 2027 prices.
 2. **Gemini:** ask the user before any new request. Retry once later; if it still returns 503, propose the fallback model from section 10 again. Then verify AI series, episodes, ideas and drafts.
 3. Verify a voice-over scene on staging; it needs no paid service.
-4. **User:** turn off the automatic `prod` deploy in Trigger.dev, then push.
+4. **User:** decide whether the automatic Trigger.dev deploy stays on (see section 7), then push.
 5. After the next staging deploy, load `/dashboard` and `/stories` several times and check the console.
 6. Next product step: animate a scene's own picture (image to video), which keeps characters more consistent. Scene pictures go up to 15 MB, starting images only to 2 MB. Build it against mocks until fal.ai is funded.
 7. When funded: one real fal.ai generation, from a scene, including cancellation and the billed amount.

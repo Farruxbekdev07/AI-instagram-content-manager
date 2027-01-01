@@ -1,10 +1,13 @@
 # Session handoff
 
-Written 2026-12-31 from the repository, not from earlier reports. Each claim is marked where it matters:
-**[now]** checked while writing, **[earlier]** checked live in the previous session, **[unverified]** not checked.
+Updated 2027-01-01, 15:30 UTC. Marks: **[now]** checked while writing, **[earlier]** checked live before, **[user]** reported by the user, **[unverified]** not checked.
 Re-check anything that can change (deploys, provider state, prices) before relying on it.
 
-**Update, 2027-01-01:** scene clips are generated inside the episode, from the prompt or from the scene's own picture (see [ARCHITECTURE](ARCHITECTURE.md#story-studio)). Voice-overs are generated from a scene's narration with Gemini TTS, which the user chose over Azure. All tested against mocks only; no real clip or voice was ever requested. Background music in Reels is tested locally with real FFmpeg. **Connecting Instagram and Publish Now are built against a fake Instagram; they need migration `0008`, which is not applied anywhere, and the setup in [PUBLISHING](PUBLISHING.md#setting-it-up).** **Railway deployments are restricted (Free plan): work locally, push once per finished piece, and see [LOCAL_TESTING](LOCAL_TESTING.md) for what waits for a deployment.** Sections 2 to 9 describe the state before this change unless they say otherwise.
+**In short**
+- All planned MVP features exist in code. What is left is mostly checking them with real services and preparing the launch.
+- **Railway is on the Free plan and its deployments are restricted.** Staging still runs `ed3a308` [now], so music, Instagram, trimming and the new cleanup route are not on the site. Work locally, push once per finished piece; [LOCAL_TESTING](LOCAL_TESTING.md) lists what waits for a deployment.
+- Trigger.dev tasks deploy with every push and are up to date at `5231b92` [now]. The website and the worker can therefore be different versions: keep job inputs compatible both ways.
+- Next piece, offered but **not yet accepted**: Sentry for errors on the website (section 12).
 
 ## 1. Overview, architecture, stack
 AI Instagram Video Studio for creators in Uzbekistan and Central Asia: idea → script → storyboard → video → export → publish. Flagship flow: **Story studio**, episodic animated Reel series from tales, legends or own ideas, with content in Uzbek, Russian or English.
@@ -25,8 +28,8 @@ AI Instagram Video Studio for creators in Uzbekistan and Central Asia: idea → 
 Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMITS.md), [DATABASE_SCHEMA](DATABASE_SCHEMA.md), [ROADMAP](ROADMAP.md), [PUBLISHING](PUBLISHING.md).
 
 ## 2. Git state [now]
-- Branch `feat/mvp-foundation`. Latest code commit `20b671f` "fix: give Gemini enough time to answer", pushed. This document was committed after it; check `git status` for whether that commit is pushed.
-- At `20b671f`, 28 commits ahead of `origin/main`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own and a trial merge is clean. No open PR, stash or extra worktree.
+- Branch `feat/mvp-foundation`. Latest code commit `5231b92`, pushed; CI and the Trigger.dev deploy succeeded. This document was committed after it.
+- 40 commits ahead of `origin/main` at `5231b92`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own. No open PR, stash or extra worktree.
 - **Uncommitted, all to be left alone:**
   - `.env.example`: one blank line added (the user's).
   - `.claude/`, `.mcp.json`, `CLAUDE.md`: untracked Trigger.dev agent setup (the user's).
@@ -45,7 +48,7 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | Scene voice-over upload | Done | Works: a 7-second sound stretched a 5-second scene, and the Reel carries it (2027-01-01) |
 | Reel assembly with subtitles | Done | Works, picture + clip, no voice-over [earlier] |
 | Video library: upload, preview, caption, download, delete | Done | Assembled Reel appears there [earlier]; direct upload [unverified] |
-| Scene clips from the storyboard | Done against mocks, needs a Trigger.dev deploy | Never run |
+| Scene clips from the storyboard | Done against mocks | Never run for real |
 | fal.ai video generation | Done against mocks | **Never run for real**; a real attempt got 403 from fal, testing postponed until funded |
 | Connect Instagram, Publish Now | Done against a fake Instagram | Never run; needs `0008` and a Meta app |
 | Copilot, AutoPilot, scheduling, analytics, payments | Not built | – |
@@ -55,12 +58,21 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | Free-form editing (reorder, join, overlays) | Not built | – |
 
 ## 4. Recent work and decisions
-- `92187f7` Reel assembly (tables, uploads, FFmpeg worker, UI, cleanup).
-- `34567d7` Series can be created by hand, so the product works without Gemini.
-- `20b671f` Text deadline raised to 100 s (maximum 110 s; pages have `maxDuration = 120`), 75 s per attempt, and `minimal` thinking for the `gemini-3.6-flash` fallback. This exposed the real error but did not cure it.
+| Commit | What | Checked with |
+|---|---|---|
+| `c986900`, `5ae0bbd` | Scene clips, and animating a scene's own picture (fal.ai) | Mocks |
+| `ed3a308` | Voice-over from the narration (Gemini TTS, chosen by the user over Azure) | Mocks |
+| `c6c828d` | Background music in Reels | Real FFmpeg, local |
+| `a229ed1` | Hourly file cleanup, task `file-cleanup` | Local; its first real run succeeded [user] |
+| `ca46985` | Connect Instagram, Publish Now, token renewal, migration `0008` | Fake Instagram, local |
+| `e12029e` | Trim a video, save it as MP4, task `video-edit` | Real FFmpeg, local |
+| `5231b92` | Hourly account deletion after 30 days, task `account-purge` | Local; `CLERK_SECRET_KEY` is set in Trigger.dev [user] |
 
 Decisions to keep:
-- Text generation is synchronous; only video jobs and Reel assembly use Trigger.dev.
+- Publishing: the one request that makes a post public is claimed in the database and never repeated. An unclear answer is looked up, then shown as `outcome_unknown`.
+- Trimming needs no job table: a `video_assets` row with status `processing` is the job.
+- Code under `trigger/` must not reach `next` or `@clerk/nextjs`; a bundle with them did not load and could break every task's deploy.
+- Text generation is synchronous; everything longer (clips, voice-overs, Reels, trimming, publishing, cleanup) uses Trigger.dev.
 - Reel assembly works from a snapshot of the storyboard and calls no AI provider. The Reel becomes an ordinary `video_assets` row with the render's ID.
 - Scene prompts are composed at read time, so editing a character updates all episodes.
 - AI spending is reserved at worst case before each call. A timeout keeps the reservation. Missing budgets or prices block generation on purpose.
@@ -80,10 +92,11 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 
 ## 6. Railway
 - One project, two environments: `staging` and `production`. **Check the environment switcher before reading logs**; `production` opened by default and had no logs in the last day [earlier].
-- Staging: <https://ai-instagram-content-manager-staging.up.railway.app>. Deploy of `20b671f` succeeded and `/api/health` returns `ok` [now]. Pushing this branch has triggered a staging deploy each time.
+- Staging: <https://ai-instagram-content-manager-staging.up.railway.app>. `/api/health` returns `ok`; it runs `ed3a308` [now]. Quick version check: `/api/integrations/instagram/callback` answers 404 on the old build and redirects on `ca46985` or later.
+- Railway documents no commit-message switch to skip a deployment.
 - `production` shows a service "Online" [earlier]; its branch, version and variables are unknown.
-- The account is on the Trial plan, so check the remaining credit.
-- Variables were not read. Files are cleaned hourly by the Trigger.dev task `file-cleanup` (since 2027-01-01; the user saw its first real run succeed). Accounts past their recovery period are deleted by `account-purge` once **the user** sets `CLERK_SECRET_KEY` in Trigger.dev (the same key as the website).
+- The account is on the Free plan and deployments are restricted [user]. Do not upgrade, buy anything or redeploy by hand.
+- Variables were not read. Files are cleaned hourly by the Trigger.dev task `file-cleanup` (since 2027-01-01; the user saw its first real run succeed). Accounts past their recovery period are deleted hourly by `account-purge`; the user says `CLERK_SECRET_KEY` is set in Trigger.dev. It must be the website's key [unverified]. No real deletion has run yet.
 - Useful log query: Observability, `logs{"ai-generation"}`.
 
 ## 7. Trigger.dev
@@ -93,6 +106,8 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - **The staging site uses the Trigger.dev environment named `prod`.** The project is on the Free plan, which has no staging environment; job IDs shown on the staging site appear among the `prod` runs (read in the dashboard, 2027-01-01).
 - Every push of `feat/mvp-foundation` deploys the tasks there through the GitHub integration (Project settings, Integrations, Production tracking branch). Without it the staging worker is updated only by `npx trigger.dev@4.9.10 deploy`, not by `--env staging`.
 - The user decided on 2027-01-01 to keep this automatic deploy and to push. Before launch, real production needs its own environment or project.
+- The Trigger.dev MCP server is limited to the `dev` environment on purpose. Do not work around it; ask the user to look at `prod` runs.
+- Advised to the user, not known to be done: an email alert "Any run failing" on the Alerts page (`prod`).
 - Before editing Trigger.dev code, load the skill `trigger-authoring-tasks` (required by `CLAUDE.md`).
 
 ## 8. Cloudflare R2
@@ -106,10 +121,12 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - Worker: installed by the Trigger.dev extensions. CI: `apt-get`. Overridable with `FFMPEG_PATH` and `FFPROBE_PATH`.
 - Output: 1080x1920, 30 fps, burnt-in subtitles, at most 180 seconds. A scene lasts its planned time or its voice-over, whichever is longer. One unfinished Reel and 20 per day per workspace (`REEL_DAILY_LIMIT`).
 - A 10-second, two-scene Reel with Uzbek subtitles was made and inspected on staging [earlier].
-- Local: FFmpeg is not in the project. A temporary copy is in `%TEMP%\claude\s\294998746722\scratchpad\ff` and a temporary PostgreSQL 16 (port 5499, databases `t1` to `t3`, stopped) in `...\scratchpad\pg`. Both may disappear.
+- Local: FFmpeg is not in the project. A temporary copy is in `%TEMP%\claude\s\294998746722\scratchpad\ff` and a temporary PostgreSQL 16 (port 5499, databases `t1` to `t3`, stopped) in `...\scratchpad\pg`. Both may disappear. Start and stop it with `node_modules/@embedded-postgres/windows-x64/native/bin/pg_ctl.exe -D data -o "-p 5499" -l log.txt -w start` (`-m fast stop`) inside `pg`, with its output redirected, or the shell hangs. Then set `TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5499/t1` and both FFmpeg variables.
 
 ## 10. Bugs, test status, unfinished work
-**Checks on `20b671f`:** 356 tests passed, 3 skipped (real bucket), 0 failed; lint, typecheck, build, `db:check` and `npm audit` clean [now]. GitHub CI: success [now].
+**Checks on `5231b92`:** 430 tests passed, 3 skipped (real bucket), 0 failed; lint, typecheck, build and `db:check` clean [now]. GitHub CI: success [now].
+
+**Voice-over controls missing on staging:** after the user set the `gemini-3.8-flash-tts` price they still did not appear (13:39 UTC). Most likely the variable waits for a deployment.
 
 **Open bug: Gemini never answers on staging.** Three series attempts on 2026-12-31 failed. Railway logs for the third (`569c2cb2-2c40-49ca-aae7-728bb27d9fad`):
 
@@ -142,15 +159,26 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - **Instagram:** `META_APP_ID`, `META_APP_SECRET`, `META_REDIRECT_URI`, `SOCIAL_TOKEN_KEYS`
 - **Reserved, unused:** `OPENAI_API_KEY`
 
-The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets and `AI_MODEL_PRICES`, `FAL_KEY` for video `GEMINI_API_KEY` for voice-overs, `SOCIAL_TOKEN_KEYS` for Instagram and `CLERK_SECRET_KEY` for account deletion.
+The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets and `AI_MODEL_PRICES`, `FAL_KEY` for video, `GEMINI_API_KEY` for voice-overs, `SOCIAL_TOKEN_KEYS` for Instagram and `CLERK_SECRET_KEY` for account deletion.
 
 ## 12. Next steps, in order
-1. **User:** check `AI_MODEL_PRICES` in Railway and Trigger.dev against the 2027 prices.
-2. **Gemini:** ask the user before any new request. Retry once later; if it still returns 503, propose the fallback model from section 10 again. Then verify AI series, episodes, ideas and drafts.
-3. When funded: one real fal.ai clip from a scene's picture, including cancellation and the billed amount. Check two things no mock can show: that fal accepts pictures up to 15 MB (its page names no limit), and that the result comes from `*.fal.media`. fal's example shows a `storage.googleapis.com` link, which the worker would refuse after fal has billed it.
-4. Generated voice-over: **the user** adds the `gemini-3.8-flash-tts` price in Railway and Trigger.dev and `GEMINI_API_KEY` in Trigger.dev (see [OPERATIONS_LIMITS](OPERATIONS_LIMITS.md)); then, with approval, one real request to judge the Uzbek pronunciation and compare the billed tokens.
-5. **User:** create the Meta app and follow [PUBLISHING](PUBLISHING.md#setting-it-up). Posting to the owner's own account needs no review; other people's accounts need review and business verification, so start early.
-6. Before launch: set `CLERK_SECRET_KEY` in Trigger.dev for account deletion, enforce the CSP, add error monitoring, move Clerk off development keys, legal review, and define the production environment.
+**Can be done now, locally**
+1. Sentry for website errors, if the user agrees. Forward from `src/instrumentation.ts`; send no user text, emails, URLs with signatures or keys; off until its DSN is set. The user creates the account.
+2. Small open items: regenerate one section of a draft; provider webhooks and invoice reconciliation ([ROADMAP](ROADMAP.md)).
+
+**Only the user can do**
+1. Solve the Railway restriction or choose another host.
+2. Apply migration `0008` (adds tables only; safe with the old build).
+3. Create the Meta app and follow [PUBLISHING](PUBLISHING.md#setting-it-up). The owner's own account needs no review; other people's accounts need review and business verification.
+4. Check `AI_MODEL_PRICES` in Railway and Trigger.dev against the 2027 prices, and set `GEMINI_API_KEY` and the voice price in Trigger.dev ([OPERATIONS_LIMITS](OPERATIONS_LIMITS.md)).
+5. Legal review of the privacy policy and terms.
+
+**Together, after a deployment** (order and details in [LOCAL_TESTING](LOCAL_TESTING.md#waiting-for-a-deployment))
+1. Check the new build, music, trimming and the voice-over controls.
+2. **Gemini text**, the biggest product risk: it has never worked on staging. Ask before each real request. If it still returns 503, propose the fallback model from section 10 again.
+3. One real voice-over, and one real Instagram post, which is public: each with its own approval.
+4. When funded: one real fal.ai clip from a scene's picture, including cancellation and the billed amount. Check that fal accepts pictures up to 15 MB, and that the result comes from `*.fal.media`: fal's example shows a `storage.googleapis.com` link, which the worker would refuse after fal has billed it.
+5. Before launch: enforce the CSP, move Clerk off development keys, define the production environment.
 
 ## 13. Rules and constraints
 From the user:
@@ -160,11 +188,14 @@ From the user:
 - Never print, log or commit secrets, and never expose provider keys or internal operation IDs to clients.
 - Do not change production databases or configuration, or invent secrets or budget values.
 - Do not claim that something works on staging or with a real provider unless it was checked there.
+- While Railway is restricted: no upgrade or purchases, keep the running deployment, do not trigger deployments repeatedly, and do not let it block development.
 - Make routine technical decisions independently; stop only for critical ones. Aim for the fastest route to a commercially usable MVP.
 - Answer the user in Uzbek, in plain words.
 
 Working practice:
 - Do not commit the user's own files listed in section 2, and do not open `.env.local` or Railway Variables.
+- Run slow checks at the same time: the three test shards, build, lint and `db:check` together, then `npx tsc --noEmit`. Keep every check.
+- If `.env.example` needs a change, commit only your own lines.
 - Create new migrations with `npm run db:generate`; never edit an applied one.
 - `TEST_DATABASE_URL` must point to a disposable database. The suite can be split with `npx vitest run --shard=1/3`, one database per shard.
 - Railway and staging sign-ins in the browser pane belong to the user: never sign out or change settings there.

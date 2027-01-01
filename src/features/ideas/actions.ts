@@ -87,6 +87,7 @@ export async function generateIdeasAction(_previous: FormActionState, formData: 
     const providerError = error instanceof AiProviderError ? error : null;
     const databaseCode = errorCode(error);
     console.error("[ai-generation]", JSON.stringify({ event: "idea_action_failed", correlationId, stage: providerError?.stage ?? "workspace_or_database", modelId: providerError?.modelId, providerRole: providerError?.providerRole, attempt: providerError?.attempt, durationMs: providerError?.durationMs, httpStatus: providerError?.httpStatus, providerCode: providerError?.providerCode, providerStatus: providerError?.providerStatus, databaseCode, errorName: error instanceof Error ? error.name : "UnknownError", sanitizedErrorMessage: providerError?.message ?? "Generation failed before a validated provider response." }));
+    if (!providerError) logger.error("idea_action_failed", error, { correlationId, workspaceId: workspace.id });
     if (schemaOutdated(error)) return { status: "error", message: `${OUTDATED_DATABASE} Reference: ${correlationId}.` };
     const status = providerError?.httpStatus ? ` (HTTP ${providerError.httpStatus}${providerError.providerStatus ? `, ${providerError.providerStatus}` : ""})` : "";
     return { status: "error", message: `${providerError?.message ?? "Idea generation failed. Check server diagnostics."}${status} Reference: ${correlationId}.` };

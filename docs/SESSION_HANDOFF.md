@@ -1,13 +1,13 @@
 # Session handoff
 
-Updated 2027-01-01, 15:30 UTC. Marks: **[now]** checked while writing, **[earlier]** checked live before, **[user]** reported by the user, **[unverified]** not checked.
+Updated 2027-01-01, 15:45 UTC. Marks: **[now]** checked while writing, **[earlier]** checked live before, **[user]** reported by the user, **[unverified]** not checked.
 Re-check anything that can change (deploys, provider state, prices) before relying on it.
 
 **In short**
 - All planned MVP features exist in code. What is left is mostly checking them with real services and preparing the launch.
 - **Railway is on the Free plan and its deployments are restricted.** Staging still runs `ed3a308` [now], so music, Instagram, trimming and the new cleanup route are not on the site. Work locally, push once per finished piece; [LOCAL_TESTING](LOCAL_TESTING.md) lists what waits for a deployment.
 - Trigger.dev tasks deploy with every push and are up to date at `5231b92` [now]. The website and the worker can therefore be different versions: keep job inputs compatible both ways.
-- Next piece, offered but **not yet accepted**: Sentry for errors on the website (section 12).
+- Sentry for server errors on the website is in code, off until `SENTRY_DSN` is set. It was never tried with the real Sentry.
 
 ## 1. Overview, architecture, stack
 AI Instagram Video Studio for creators in Uzbekistan and Central Asia: idea → script → storyboard → video → export → publish. Flagship flow: **Story studio**, episodic animated Reel series from tales, legends or own ideas, with content in Uzbek, Russian or English.
@@ -28,8 +28,8 @@ AI Instagram Video Studio for creators in Uzbekistan and Central Asia: idea → 
 Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMITS.md), [DATABASE_SCHEMA](DATABASE_SCHEMA.md), [ROADMAP](ROADMAP.md), [PUBLISHING](PUBLISHING.md).
 
 ## 2. Git state [now]
-- Branch `feat/mvp-foundation`. Latest code commit `5231b92`, pushed; CI and the Trigger.dev deploy succeeded. This document was committed after it.
-- 40 commits ahead of `origin/main` at `5231b92`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own. No open PR, stash or extra worktree.
+- Branch `feat/mvp-foundation`. Latest code commit: "feat: report server errors to Sentry", which also contains this update. Check its CI and Trigger.dev deploy; the previous code commit is `5231b92`.
+- 42 commits ahead of `origin/main`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own. No open PR, stash or extra worktree.
 - **Uncommitted, all to be left alone:**
   - `.env.example`: one blank line added (the user's).
   - `.claude/`, `.mcp.json`, `CLAUDE.md`: untracked Trigger.dev agent setup (the user's).
@@ -55,6 +55,7 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | Generated voice-over (Gemini TTS) | Done against mocks | Hidden until its price is set; never run |
 | Background music in Reels | Done, real FFmpeg locally | Never run on staging |
 | Trim a video, save it as MP4 | Done, real FFmpeg locally | Never run on staging |
+| Error monitoring (Sentry), server errors | Done against a fake Sentry | Never run; needs the user's account and a deployment |
 | Free-form editing (reorder, join, overlays) | Not built | – |
 
 ## 4. Recent work and decisions
@@ -67,8 +68,10 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | `ca46985` | Connect Instagram, Publish Now, token renewal, migration `0008` | Fake Instagram, local |
 | `e12029e` | Trim a video, save it as MP4, task `video-edit` | Real FFmpeg, local |
 | `5231b92` | Hourly account deletion after 30 days, task `account-purge` | Local; `CLERK_SECRET_KEY` is set in Trigger.dev [user] |
+| this commit | Server errors to Sentry, no SDK and no new dependency | Mocks, and the built site against a local fake Sentry |
 
 Decisions to keep:
+- Error monitoring sends a fixed list of fields ([ARCHITECTURE](ARCHITECTURE.md#operations)), never messages, URLs, or user, workspace or file IDs. The official SDK was left out because it collects much more by default.
 - Publishing: the one request that makes a post public is claimed in the database and never repeated. An unclear answer is looked up, then shown as `outcome_unknown`.
 - Trimming needs no job table: a `video_assets` row with status `processing` is the job.
 - Code under `trigger/` must not reach `next` or `@clerk/nextjs`; a bundle with them did not load and could break every task's deploy.
@@ -124,7 +127,7 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - Local: FFmpeg is not in the project. A temporary copy is in `%TEMP%\claude\s\294998746722\scratchpad\ff` and a temporary PostgreSQL 16 (port 5499, databases `t1` to `t3`, stopped) in `...\scratchpad\pg`. Both may disappear. Start and stop it with `node_modules/@embedded-postgres/windows-x64/native/bin/pg_ctl.exe -D data -o "-p 5499" -l log.txt -w start` (`-m fast stop`) inside `pg`, with its output redirected, or the shell hangs. Then set `TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5499/t1` and both FFmpeg variables.
 
 ## 10. Bugs, test status, unfinished work
-**Checks on `5231b92`:** 430 tests passed, 3 skipped (real bucket), 0 failed; lint, typecheck, build and `db:check` clean [now]. GitHub CI: success [now].
+**Checks on the Sentry commit, before pushing:** 446 tests passed, 3 skipped (real bucket), 0 failed; lint, typecheck, build and `db:check` clean [now].
 
 **Voice-over controls missing on staging:** after the user set the `gemini-3.8-flash-tts` price they still did not appear (13:39 UTC). Most likely the variable waits for a deployment.
 
@@ -147,7 +150,7 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - Content-Security-Policy is report-only until `CSP_ENFORCE=true`.
 
 ## 11. Environment variables (names only)
-- **App:** `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CRON_SECRET`, `CSP_ENFORCE`
+- **App:** `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CRON_SECRET`, `CSP_ENFORCE`, `SENTRY_DSN` (website only, optional)
 - **Database:** `DATABASE_URL`, `DATABASE_URL_MIGRATION`
 - **Text AI:** `AI_PROVIDER`, `AI_MODEL`, `AI_FALLBACK_MODEL`, `GEMINI_API_KEY`, `AI_GENERATION_DEADLINE_MS`
 - **Budgets, required outside development:** `AI_GLOBAL_DAILY_BUDGET_USD`, `AI_GLOBAL_MONTHLY_BUDGET_USD`, `AI_WORKSPACE_DAILY_BUDGET_USD`, `AI_WORKSPACE_MONTHLY_BUDGET_USD`, `AI_MODEL_PRICES`
@@ -163,8 +166,7 @@ The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets an
 
 ## 12. Next steps, in order
 **Can be done now, locally**
-1. Sentry for website errors, if the user agrees. Forward from `src/instrumentation.ts`; send no user text, emails, URLs with signatures or keys; off until its DSN is set. The user creates the account.
-2. Small open items: regenerate one section of a draft; provider webhooks and invoice reconciliation ([ROADMAP](ROADMAP.md)).
+1. Small open items: regenerate one section of a draft; provider webhooks and invoice reconciliation ([ROADMAP](ROADMAP.md)).
 
 **Only the user can do**
 1. Solve the Railway restriction or choose another host.
@@ -172,6 +174,7 @@ The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets an
 3. Create the Meta app and follow [PUBLISHING](PUBLISHING.md#setting-it-up). The owner's own account needs no review; other people's accounts need review and business verification.
 4. Check `AI_MODEL_PRICES` in Railway and Trigger.dev against the 2027 prices, and set `GEMINI_API_KEY` and the voice price in Trigger.dev ([OPERATIONS_LIMITS](OPERATIONS_LIMITS.md)).
 5. Legal review of the privacy policy and terms.
+6. Create a free Sentry project (platform Node.js) and put its DSN in Railway as `SENTRY_DSN`; it takes effect with the next deployment.
 
 **Together, after a deployment** (order and details in [LOCAL_TESTING](LOCAL_TESTING.md#waiting-for-a-deployment))
 1. Check the new build, music, trimming and the voice-over controls.

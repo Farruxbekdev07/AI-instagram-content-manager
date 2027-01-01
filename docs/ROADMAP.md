@@ -51,7 +51,8 @@ The sections below are the engineering checklists behind these milestones.
 - [x] Schedule account deletion (hourly, Trigger.dev; starts working once `CLERK_SECRET_KEY` is set there)
 - [ ] Choose a hosting platform
 - [ ] Verify Clerk, Neon, Gemini, and the storage bucket in staging
-- [ ] Error monitoring and alerts
+- [x] Error monitoring for the website's server (Sentry; off until `SENTRY_DSN` is set, tested against a fake Sentry)
+- [ ] Create the Sentry project, set the DSN, check one real event and an email alert
 - [ ] Legal review of the draft privacy policy and terms, retention periods and data residency
 
 ## P1 — Durable jobs (after P0)

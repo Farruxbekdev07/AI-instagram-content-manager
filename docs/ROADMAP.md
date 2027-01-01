@@ -48,7 +48,8 @@ The sections below are the engineering checklists behind these milestones.
 - [ ] Apply migration 0002 to staging, set budgets and model prices
 - [ ] Verify and then enforce the Content-Security-Policy
 - [x] Schedule file cleanup (hourly, Trigger.dev)
-- [ ] Choose a hosting platform and schedule account purging
+- [x] Schedule account deletion (hourly, Trigger.dev; starts working once `CLERK_SECRET_KEY` is set there)
+- [ ] Choose a hosting platform
 - [ ] Verify Clerk, Neon, Gemini, and the storage bucket in staging
 - [ ] Error monitoring and alerts
 - [ ] Legal review of the draft privacy policy and terms, retention periods and data residency

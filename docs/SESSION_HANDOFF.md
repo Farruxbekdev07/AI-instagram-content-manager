@@ -83,12 +83,12 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - Staging: <https://ai-instagram-content-manager-staging.up.railway.app>. Deploy of `20b671f` succeeded and `/api/health` returns `ok` [now]. Pushing this branch has triggered a staging deploy each time.
 - `production` shows a service "Online" [earlier]; its branch, version and variables are unknown.
 - The account is on the Trial plan, so check the remaining credit.
-- Variables were not read. Files are cleaned hourly by the Trigger.dev task `file-cleanup` (since 2027-01-01; the user saw its first real run succeed). No scheduler calls the cleanup route, so accounts past their recovery period are not purged; whether one exists elsewhere is unknown.
+- Variables were not read. Files are cleaned hourly by the Trigger.dev task `file-cleanup` (since 2027-01-01; the user saw its first real run succeed). Accounts past their recovery period are deleted by `account-purge` once **the user** sets `CLERK_SECRET_KEY` in Trigger.dev (the same key as the website).
 - Useful log query: Observability, `logs{"ai-generation"}`.
 
 ## 7. Trigger.dev
 - `trigger.config.ts`: project from `TRIGGER_PROJECT_REF`, `react-server` condition, build extensions `ffmpeg()` and `fonts-noto-core`.
-- Tasks: `ai-generation-job` (3 per workspace, 5 attempts), `ai-job-reconciliation` (every 5 minutes), `file-cleanup` (hourly), `instagram-publish`, `instagram-token-refresh` (daily), `video-edit` (`medium-1x`, 2 at once), `reel-render` (`medium-1x`, 2 at once across all workspaces, 25 minutes, 2 attempts).
+- Tasks: `ai-generation-job` (3 per workspace, 5 attempts), `ai-job-reconciliation` (every 5 minutes), `file-cleanup` and `account-purge` (hourly), `instagram-publish`, `instagram-token-refresh` (daily), `video-edit` (`medium-1x`, 2 at once), `reel-render` (`medium-1x`, 2 at once across all workspaces, 25 minutes, 2 attempts).
 - `reel-render` completed a real run from the staging site (21 seconds) [earlier].
 - **The staging site uses the Trigger.dev environment named `prod`.** The project is on the Free plan, which has no staging environment; job IDs shown on the staging site appear among the `prod` runs (read in the dashboard, 2027-01-01).
 - Every push of `feat/mvp-foundation` deploys the tasks there through the GitHub integration (Project settings, Integrations, Production tracking branch). Without it the staging worker is updated only by `npx trigger.dev@4.9.10 deploy`, not by `--env staging`.
@@ -142,7 +142,7 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - **Instagram:** `META_APP_ID`, `META_APP_SECRET`, `META_REDIRECT_URI`, `SOCIAL_TOKEN_KEYS`
 - **Reserved, unused:** `OPENAI_API_KEY`
 
-The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets and `AI_MODEL_PRICES`, `FAL_KEY` for video `GEMINI_API_KEY` for voice-overs and `SOCIAL_TOKEN_KEYS` for Instagram.
+The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets and `AI_MODEL_PRICES`, `FAL_KEY` for video `GEMINI_API_KEY` for voice-overs, `SOCIAL_TOKEN_KEYS` for Instagram and `CLERK_SECRET_KEY` for account deletion.
 
 ## 12. Next steps, in order
 1. **User:** check `AI_MODEL_PRICES` in Railway and Trigger.dev against the 2027 prices.
@@ -150,7 +150,7 @@ The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets an
 3. When funded: one real fal.ai clip from a scene's picture, including cancellation and the billed amount. Check two things no mock can show: that fal accepts pictures up to 15 MB (its page names no limit), and that the result comes from `*.fal.media`. fal's example shows a `storage.googleapis.com` link, which the worker would refuse after fal has billed it.
 4. Generated voice-over: **the user** adds the `gemini-3.8-flash-tts` price in Railway and Trigger.dev and `GEMINI_API_KEY` in Trigger.dev (see [OPERATIONS_LIMITS](OPERATIONS_LIMITS.md)); then, with approval, one real request to judge the Uzbek pronunciation and compare the billed tokens.
 5. **User:** create the Meta app and follow [PUBLISHING](PUBLISHING.md#setting-it-up). Posting to the owner's own account needs no review; other people's accounts need review and business verification, so start early.
-6. Before launch: schedule account purging (the cleanup route), enforce the CSP, add error monitoring, move Clerk off development keys, legal review, and define the production environment.
+6. Before launch: set `CLERK_SECRET_KEY` in Trigger.dev for account deletion, enforce the CSP, add error monitoring, move Clerk off development keys, legal review, and define the production environment.
 
 ## 13. Rules and constraints
 From the user:

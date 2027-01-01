@@ -2,18 +2,27 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const identity = vi.hoisted(() => ({ deleteUser: vi.fn() }));
-vi.mock("@clerk/nextjs/server", () => ({ clerkClient: async () => ({ users: { deleteUser: identity.deleteUser } }) }));
+vi.mock("@trigger.dev/sdk", () => ({ schedules: { task: (options: unknown) => options } }));
 
 import { cancelAccountDeletion, findPendingDeletion, requestAccountDeletion } from "@/server/account-deletion";
 import { purgeDueAccounts } from "@/server/account-purge";
 import { getDb } from "@/server/db/client";
 import { accountDeletions, contentIdeas, creatorProfiles, users, videoAssets, workspaceMembers, workspaces } from "@/server/db/schema";
 import { DrizzleProvisioningRepository } from "@/server/workspace-provisioning-repository";
+import { accountPurge } from "../trigger/cleanup";
 
 const day = 24 * 60 * 60 * 1000;
 let storageStatus = 204;
 const storage = vi.fn(async () => new Response(null, { status: storageStatus }));
+/** Clerk's answer to a request to delete this identity. */
+const identity = { deleteUser: vi.fn<(authSubject: string) => number>() };
+async function network(input: string, init: RequestInit = {}) {
+  const url = new URL(input);
+  if (url.hostname !== "api.clerk.com") return storage();
+  expect(init.method).toBe("DELETE");
+  expect(new Headers(init.headers).get("authorization")).toBe("Bearer sk_test_purge");
+  return new Response("{}", { status: identity.deleteUser(url.pathname.replace("/v1/users/", "")) });
+}
 
 async function createAccount() {
   const id = randomUUID();
@@ -38,12 +47,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("account deletion", () => {
     await getDb().delete(accountDeletions);
     storageStatus = 204;
     storage.mockClear();
-    identity.deleteUser.mockReset();
-    vi.stubGlobal("fetch", storage);
+    identity.deleteUser.mockReset().mockReturnValue(200);
+    vi.stubEnv("CLERK_SECRET_KEY", "sk_test_purge");
+    vi.stubGlobal("fetch", vi.fn(network));
     for (const level of ["info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => undefined);
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -111,11 +122,40 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("account deletion", () => {
   it("retries when the identity provider fails, and accepts an identity already gone", async () => {
     const { user, workspace } = await createAccount();
     await requestAccountDeletion(user.id);
-    identity.deleteUser.mockRejectedValueOnce(Object.assign(new Error("down"), { status: 500 }));
+    identity.deleteUser.mockReturnValueOnce(500);
     expect(await purgeDueAccounts({ now: later() })).toMatchObject({ failed: 1 });
     expect(await workspaceExists(workspace.id)).toBe(true);
-    identity.deleteUser.mockRejectedValueOnce(Object.assign(new Error("gone"), { status: 404 }));
+    identity.deleteUser.mockReturnValueOnce(404);
     expect(await purgeDueAccounts({ now: later() })).toMatchObject({ purged: 1 });
+  });
+
+  it("touches nothing without the key, and then the account can still be restored or deleted", async () => {
+    const { user, workspace } = await createAccount();
+    await requestAccountDeletion(user.id);
+    vi.stubEnv("CLERK_SECRET_KEY", "");
+    // Nobody is due: a missing key is no problem yet.
+    expect(await purgeDueAccounts()).toMatchObject({ due: 0 });
+    await expect(purgeDueAccounts({ now: later() })).rejects.toThrow("CLERK_SECRET_KEY");
+    expect(storage).not.toHaveBeenCalled();
+    expect(await workspaceExists(workspace.id)).toBe(true);
+    expect((await requestOf(user.id))[0].status).toBe("scheduled");
+    expect(await getDb().select().from(videoAssets).where(eq(videoAssets.workspaceId, workspace.id))).toMatchObject([{ status: "uploaded" }]);
+    expect(await cancelAccountDeletion(user.id)).toBe(true);
+  });
+
+  it("runs on a schedule, deletes only due accounts and fails visibly", async () => {
+    const task = accountPurge as unknown as { cron: string; run: () => Promise<Record<string, number>> };
+    const [due, waiting] = [await createAccount(), await createAccount()];
+    await requestAccountDeletion(due.user.id, Date.now() - 31 * day);
+    await requestAccountDeletion(waiting.user.id, Date.now() - 29 * day);
+    identity.deleteUser.mockReturnValueOnce(401);
+    await expect(task.run()).rejects.toThrow("could not be deleted");
+    expect(await workspaceExists(due.workspace.id)).toBe(true);
+    expect(await task.run()).toEqual({ due: 1, purged: 1, pending: 0, failed: 0 });
+    expect(await workspaceExists(due.workspace.id)).toBe(false);
+    expect(await workspaceExists(waiting.workspace.id)).toBe(true);
+    expect(await cancelAccountDeletion(waiting.user.id)).toBe(true);
+    expect(await task.run()).toMatchObject({ due: 0 });
   });
 
   it("gives no workspace through a non-owner membership", async () => {

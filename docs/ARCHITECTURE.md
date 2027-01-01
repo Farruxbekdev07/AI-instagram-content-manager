@@ -11,7 +11,7 @@ Browser
         -> content, AI generation (Gemini adapter), video
      -> PostgreSQL via Drizzle
      -> private S3-compatible storage (presigned URLs)
-Trigger.dev schedule (hourly) -> file cleanup; external scheduler (not configured) -> cleanup route
+Trigger.dev schedules (hourly) -> file cleanup, account deletion
 ```
 All work runs inside a request.
 
@@ -77,7 +77,9 @@ Scene files no scene uses are deleted two days after their last change by the cl
 - `/api/health`: public; returns `ok` or `unavailable` (database reachability only).
 - `trigger/cleanup.ts` runs `src/server/cleanup.ts` every hour at minute 17: abandoned uploads, videos the user deleted, scene files unused for two days, and old rate-limit counters. At most 100 videos and 100 scene files per run. It needs only `DATABASE_URL` and `S3_*`, which the worker has, and does not depend on Railway.
 - `trigger/instagram.ts` posts approved videos and renews Instagram tokens daily; see [PUBLISHING.md](PUBLISHING.md).
-- The cleanup route does the same and also purges accounts past their recovery period. **Account purging is not scheduled**: it needs `CLERK_SECRET_KEY`, which the worker does not have, so a scheduler must call the route at least daily before launch. `CLERK_SECRET_KEY` must be allowed to delete users.
+- `account-purge` in the same file deletes accounts past their recovery period, every hour at minute 37. The worker needs `CLERK_SECRET_KEY`, **the same one as the website**: with a key of another Clerk instance the content would be deleted but the sign-in identity would stay, because an unknown user counts as already deleted. Without a key nothing is touched, and the run fails once an account is due.
+- The cleanup route does both on request and needs no scheduler any more.
+- Code used by `trigger/` must not import `@clerk/nextjs` or `next`: they do not load in the worker.
 - Security headers are set in `next.config.ts`. The full Content-Security-Policy (`src/server/security-policy.ts`, via Clerk middleware) is report-only until `CSP_ENFORCE=true`; check sign-in, upload and playback first. Its script rules allow inline scripts, so it is not a strict policy.
 - `src/instrumentation.ts` logs unhandled server errors with their digest, which the error page shows as a reference. Forward them to a monitoring service there.
 - AI prompts carry only creator-preference and idea text fields, never database IDs.

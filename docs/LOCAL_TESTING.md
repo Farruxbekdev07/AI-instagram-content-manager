@@ -28,6 +28,7 @@ Without a database or FFmpeg the tests that need them are skipped, not failed: r
 | Scene clips and animated pictures | PostgreSQL, job runner | fal.ai, storage, Trigger.dev |
 | Generated voice-over | PostgreSQL, job runner | Gemini TTS, storage, Trigger.dev |
 | Reel assembly: subtitles, voices, background music | FFmpeg | – |
+| Account deletion after 30 days | PostgreSQL | Clerk, storage, Trigger.dev |
 | Trimming and conversion to MP4 | FFmpeg, PostgreSQL | Storage, Trigger.dev |
 | Reel requests, uploads, scheduled cleanup, cancellation | PostgreSQL | Storage, Trigger.dev |
 | Instagram connection, Publish Now, token renewal | PostgreSQL | Instagram, storage, Trigger.dev |
@@ -46,4 +47,5 @@ Nothing below has been checked. Do these in order once Railway deploys again; th
 5. **Paid:** one Gemini text request, which failed with 503 on 2026-12-31.
 6. **Paid, when fal.ai is funded:** one clip from a scene's picture, with the two open questions in [SESSION_HANDOFF](SESSION_HANDOFF.md), section 12.
 7. Instagram: after the setup in [PUBLISHING](PUBLISHING.md#setting-it-up), connect the owner's account and post one test video. That page lists four questions only a real account can answer. The post is public.
-8. Not checked live either: script and `.srt` download, direct video upload, and ideas and drafts.
+8. Account deletion, which needs no Railway deployment: once `CLERK_SECRET_KEY` is set in Trigger.dev, `account-purge` runs should be "Completed". A real deletion can only be seen 30 days after a request.
+9. Not checked live either: script and `.srt` download, direct video upload, and ideas and drafts.

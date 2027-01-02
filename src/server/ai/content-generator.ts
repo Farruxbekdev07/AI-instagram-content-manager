@@ -11,7 +11,8 @@ import { ATTEMPT_WINDOW_MS, IN_FLIGHT_WINDOW_MS, MAX_ATTEMPTS_PER_DAY, MAX_ATTEM
 import { operationalLimit } from "./operational-limits";
 import { AiBudgetError, createUsageMeter } from "./spending";
 import { AiProviderError } from "./core/errors";
-import { evaluateOutput, type Evaluator, type QualityRecord } from "./evaluation";
+import { contentRules } from "./content-rules";
+import { evaluateOutput, toReport, type EvaluationContext, type Evaluator, type QualityRecord } from "./evaluation";
 import { generateJson, type RoutingRecord } from "./orchestrator";
 import { LANGUAGES, PROMPTS, type ContentFormat, type Language } from "./prompts/registry";
 import { contentSchema, ideaSchema } from "./prompts/schemas";
@@ -53,8 +54,13 @@ export class AiDuplicateRequestError extends Error {
   constructor() { super("This generation request was already submitted."); }
 }
 
-/** Semantic evaluators; none yet, see evaluation.ts. */
-const EVALUATORS: Evaluator[] = [];
+/** Semantic evaluators, see evaluation.ts. One that calls a model is paid for on every generation. */
+const EVALUATORS: Evaluator[] = [contentRules];
+
+/** The quality of content that is already stored, by the free evaluators only: pages ask for it each time they are shown. */
+export async function checkQuality(output: unknown, context: EvaluationContext) {
+  return toReport(await evaluateOutput(EVALUATORS.filter(({ method }) => method === "heuristic"), output, context));
+}
 
 async function startRun(workspaceId: string, taskType: TaskType, prompt: { version: string; outputSchemaVersion: string }, plan: RoutePlan, correlationId: string, requestKey: string) {
   const db = getDb();
@@ -129,6 +135,8 @@ async function runGeneration<T, O>(input: {
   requestKey: string;
   prompt: { version: string; outputSchemaVersion: string; system: string; schema: z.ZodType<T> };
   userPrompt: string;
+  /** What the content is for, so that its quality can be judged. */
+  brief?: EvaluationContext["brief"];
   maxOutputTokens: number;
   /** What is kept with the run, taken from the validated answer. */
   toOutput: (data: T) => O;
@@ -150,10 +158,10 @@ async function runGeneration<T, O>(input: {
   try {
     const result = await generateJson({ system: input.prompt.system, prompt: input.userPrompt, schema: input.prompt.schema, correlationId: input.correlationId, plan, meter: usage.meter, maxOutputTokens: input.maxOutputTokens, onRouting: (record) => { routing = record; } });
     const output = input.toOutput(result.data);
-    const quality = await evaluateOutput(EVALUATORS, output, { taskType: input.taskType, language: input.language });
+    const quality = await evaluateOutput(EVALUATORS, output, { taskType: input.taskType, language: input.language, brief: input.brief });
     await input.deliver?.(output);
     await finishRun(run, { status: "succeeded", usage: usage.summary(), latencyMs: result.latencyMs, provider: result.provider, model: result.model, modelVersion: result.modelVersion, routing, quality, output });
-    return { output, runId };
+    return { output, runId, quality };
   } catch (error) {
     const errorCategory = error instanceof AiBudgetError ? `budget_${error.reason}` : error instanceof AiProviderError ? `${error.stage}${error.httpStatus ? `_${error.httpStatus}` : ""}` : error instanceof Error ? error.name : "unknown";
     const attempted = plan.models.find((model) => modelKey(model) === routing?.selected);
@@ -195,15 +203,16 @@ export async function generateContent(input: {
   sourceIdea?: SourceIdea;
 }) {
   const prompt = PROMPTS.content;
-  const { output, runId } = await runGeneration({
+  const { output, runId, quality } = await runGeneration({
     ...input,
     taskType: `content_${input.format}`,
     prompt,
+    brief: { topic: input.topic, audience: input.profile.targetAudience.description },
     userPrompt: prompt.build({ format: input.format, language: input.language, context: { profile: promptProfile(input.profile), topic: input.topic, sourceIdea: promptIdea(input.sourceIdea) } }),
     maxOutputTokens: prompt.maxOutputTokens(),
     toOutput: (data) => data,
   });
-  return { text: composeDraft({ ...output, hashtags: output.hashtags.join(" ") }), runId };
+  return { text: composeDraft({ ...output, hashtags: output.hashtags.join(" ") }), runId, quality: toReport(quality) };
 }
 
 /** Writes one section of an existing draft again, with the others as context. */
@@ -247,6 +256,7 @@ export async function generateStorySeries(input: {
     ...input,
     taskType: "story_series",
     prompt,
+    brief: { topic: input.sourceText },
     userPrompt: prompt.build({ episodeCount: input.episodeCount, language: input.language, context: { sourceType: input.sourceType, source: input.sourceText, visualStyle: input.visualStyle } }),
     maxOutputTokens: prompt.maxOutputTokens(),
     toOutput: (data) => ({ ...data, episodes: data.episodes.slice(0, input.episodeCount) }),
@@ -259,6 +269,7 @@ export async function generateStoryEpisode(input: {
   language: Language;
   /** Only story material: no IDs or timestamps. */
   context: Record<string, unknown>;
+  brief?: EvaluationContext["brief"];
   correlationId: string;
   requestKey: string;
 }) {

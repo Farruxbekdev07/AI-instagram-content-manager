@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { DraftActions, RestoreRevisionForm } from "@/features/drafts/draft-actions";
 import { DraftForm } from "@/features/drafts/draft-form";
+import { LANGUAGES } from "@/server/ai/prompts/registry";
+import { QualityPanel } from "@/features/quality/quality-panel";
+import { draftQuality } from "@/server/quality";
 import { RATE_LIMITED_MESSAGE } from "@/server/rate-limit";
 import { DrizzleContentRepository } from "@/server/content-repository";
 import { getDb } from "@/server/db/client";
@@ -21,13 +24,18 @@ export default async function DraftDetailPage({ params, searchParams }: { params
     content.getDraftRevisions(workspace.id, draftId),
   ]);
   if (!draft) notFound();
-  const ideas = await content.listIdeaOptions(workspace.id, draft.sourceIdeaId);
+  const [ideas, sourceIdea, profile] = await Promise.all([
+    content.listIdeaOptions(workspace.id, draft.sourceIdeaId),
+    draft.sourceIdeaId ? content.getIdea(workspace.id, draft.sourceIdeaId) : null,
+    content.getProfile(workspace.id),
+  ]);
+  const quality = await draftQuality(draft, sourceIdea, profile?.targetAudience.description);
   const notice = (await searchParams)?.notice;
 
   return <div className="mx-auto max-w-5xl p-5 pt-20 md:p-10 md:pt-10">
     <Link href="/drafts" className="text-sm text-brand">← Drafts</Link>
     {notice === "rate_limited" && <p role="alert" className="mb-4 text-sm text-red-600">{RATE_LIMITED_MESSAGE}</p>}
     <header className="mb-6 mt-5 flex flex-wrap items-end justify-between gap-4"><div><p className="text-sm text-muted">Draft editor</p><h1 className="mt-1 text-3xl font-semibold tracking-tight">{draft.title}</h1><p className="mt-2 text-sm text-muted">Every saved edit creates an immutable revision.</p></div><DraftActions draftId={draft.id} /></header>
-    <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_300px]"><DraftForm draft={draft} ideas={ideas} /><aside className="rounded-2xl border border-line bg-white p-5 shadow-panel"><h2 className="font-semibold">Version history</h2><p className="mt-1 text-xs text-muted">{revisions[0]?.revisionNumber ?? 0} saved {revisions[0]?.revisionNumber === 1 ? "version" : "versions"}{(revisions[0]?.revisionNumber ?? 0) > revisions.length ? `, latest ${revisions.length} shown` : ""}</p><ol className="mt-5 space-y-4">{revisions.map((revision) => <li key={revision.id} className="border-t border-line pt-3"><div className="flex justify-between gap-2"><span className="text-sm font-medium">Version {revision.revisionNumber}</span><time className="text-[11px] text-muted">{revision.createdAt.toLocaleString()}</time></div><p className="mt-1 text-xs text-muted">{revision.changeDescription || "Saved revision"}</p><p className="mt-2 line-clamp-3 whitespace-pre-wrap text-xs">{revision.body.text || "Empty draft"}</p>{revision.id !== revisions[0]?.id && <div className="mt-2"><RestoreRevisionForm draftId={draft.id} revisionId={revision.id} /></div>}</li>)}</ol></aside></div>
+    <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_300px]"><DraftForm draft={draft} ideas={ideas} /><div className="min-w-0 space-y-6">{quality && <QualityPanel report={quality.report} basis={`The saved version, read as ${LANGUAGES[quality.language]}.${sourceIdea ? "" : " Link a related idea to check relevance too."}`} />}<aside className="rounded-2xl border border-line bg-white p-5 shadow-panel"><h2 className="font-semibold">Version history</h2><p className="mt-1 text-xs text-muted">{revisions[0]?.revisionNumber ?? 0} saved {revisions[0]?.revisionNumber === 1 ? "version" : "versions"}{(revisions[0]?.revisionNumber ?? 0) > revisions.length ? `, latest ${revisions.length} shown` : ""}</p><ol className="mt-5 space-y-4">{revisions.map((revision) => <li key={revision.id} className="border-t border-line pt-3"><div className="flex justify-between gap-2"><span className="text-sm font-medium">Version {revision.revisionNumber}</span><time className="text-[11px] text-muted">{revision.createdAt.toLocaleString()}</time></div><p className="mt-1 text-xs text-muted">{revision.changeDescription || "Saved revision"}</p><p className="mt-2 line-clamp-3 whitespace-pre-wrap text-xs">{revision.body.text || "Empty draft"}</p>{revision.id !== revisions[0]?.id && <div className="mt-2"><RestoreRevisionForm draftId={draft.id} revisionId={revision.id} /></div>}</li>)}</ol></aside></div></div>
   </div>;
 }

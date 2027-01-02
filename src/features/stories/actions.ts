@@ -12,6 +12,7 @@ import { AiBudgetError } from "@/server/ai/spending";
 import { PlanLimitError } from "@/server/billing/config";
 import { isMissingTable } from "@/server/db/errors";
 import { logger } from "@/server/logger";
+import { episodeBrief } from "@/server/quality";
 import { consumeRateLimit, RATE_LIMITED_MESSAGE } from "@/server/rate-limit";
 import { cancelSeriesClips } from "@/server/scene-clips";
 import { ownsSceneMedia } from "@/server/story-media";
@@ -104,6 +105,7 @@ export async function generateEpisodeAction(_previous: FormActionState, formData
       language: series.language as keyof typeof STORY_LANGUAGES,
       requestKey: parsed.data.requestKey,
       correlationId,
+      brief: episodeBrief(series, episode, episodes),
       context: {
         series: { title: series.title, logline: series.logline, sourceType: series.sourceType, source: series.sourceText },
         characters: series.characters.map(({ name, role, appearance }) => ({ name, role, appearance })),

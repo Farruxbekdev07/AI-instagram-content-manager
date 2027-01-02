@@ -25,6 +25,7 @@ Without a database or FFmpeg the tests that need them are skipped, not failed: r
 |---|---|---|
 | Profile, ideas, drafts, series, storyboard, export | PostgreSQL | Sign-in, Gemini |
 | Regenerating one section of a draft | PostgreSQL, the panel in a simulated browser | Sign-in, Gemini |
+| Content quality scores | The rules, PostgreSQL | Sign-in, Gemini |
 | Workspace isolation, limits, budgets, cost ledger | PostgreSQL | Providers |
 | Plans, credits, orders, refunds, administration | PostgreSQL | Sign-in, Gemini, job provider, payment provider |
 | Payme: calls, signatures, repeats, refunds, timeouts | PostgreSQL | Payme |
@@ -54,3 +55,4 @@ Railway deployed `5d940c8` on 2027-01-02. Checked there: every main page opens, 
 9. Error monitoring: the test error of 2027-01-02 05:51 UTC (`unhandled_request_error`, `TypeError`) appears in Sentry, with no message text, URL or email in it.
 10. Not checked live either: direct video upload, and ideas and drafts.
 11. Draft sections: open a saved draft and look at the "Regenerate one section with AI" panel on a phone and a computer (free). **Paid:** regenerate one section, then restore the earlier version.
+12. Content quality (free): open a saved draft, a series and an episode, and judge whether the scores and the advice make sense to a native reader of Uzbek and Russian.

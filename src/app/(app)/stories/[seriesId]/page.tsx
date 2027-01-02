@@ -5,6 +5,8 @@ import { deleteSeriesAction } from "@/features/stories/actions";
 import { DeleteSeriesButton } from "@/features/stories/delete-series-button";
 import { GenerateEpisodeButton } from "@/features/stories/generate-episode-button";
 import { SeriesEditor } from "@/features/stories/series-editor";
+import { QualityPanel } from "@/features/quality/quality-panel";
+import { seriesQuality } from "@/server/quality";
 import { getSeries, listEpisodes } from "@/server/story-repository";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 
@@ -16,6 +18,7 @@ export default async function SeriesPage({ params }: { params: Promise<{ seriesI
   const series = id.success ? await getSeries(workspace.id, id.data) : null;
   if (!series) notFound();
   const episodes = await listEpisodes(workspace.id, series.id);
+  const quality = await seriesQuality(series, episodes);
   return <div className="mx-auto max-w-3xl p-5 pt-20 md:p-10 md:pt-10">
     <Link href="/stories" className="text-sm text-brand">← Story studio</Link>
     <header className="mb-6 mt-5"><h1 className="break-words text-3xl font-semibold tracking-tight">{series.title}</h1><p className="mt-2 text-sm text-muted">{series.logline}</p></header>
@@ -27,6 +30,7 @@ export default async function SeriesPage({ params }: { params: Promise<{ seriesI
         ? <Link href={`/stories/${series.id}/${episode.id}`} className="text-sm font-semibold text-brand">Open storyboard ({episode.scenes.length} scenes)</Link>
         : <div className="flex flex-wrap items-center gap-4"><GenerateEpisodeButton episodeId={episode.id} /><Link href={`/stories/${series.id}/${episode.id}`} className="text-sm font-semibold text-brand">Write scenes yourself</Link></div>}</div>
     </li>)}</ol>
+    {quality && <QualityPanel report={quality} basis="The saved plan of the series and its episodes." className="mt-8" />}
     <div className="mt-8"><SeriesEditor seriesId={series.id} title={series.title} visualStyle={series.visualStyle} characters={series.characters} /></div>
     <form action={deleteSeriesAction} className="mt-8"><input type="hidden" name="id" value={series.id} /><DeleteSeriesButton /></form>
   </div>;

@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { usePreservedActionForm } from "@/features/forms/preserved-action-form";
 import type { ContentIdea } from "@/server/db/schema";
+import { QualityPanel } from "@/features/quality/quality-panel";
+import type { QualityReport } from "@/features/quality/report";
 import { generateContentAction } from "./actions";
 import { DraftForm } from "./draft-form";
 
@@ -14,6 +16,7 @@ export function ContentGenerator({ ideas }: { ideas: Pick<ContentIdea, "id" | "t
   useEffect(() => { setRequestKey(crypto.randomUUID()); }, [state]);
   const text = typeof state.data?.text === "string" ? state.data.text : "";
   const runId = typeof state.data?.runId === "string" ? state.data.runId : "";
+  const quality = state.data?.quality as QualityReport | null | undefined;
   const format = typeof state.data?.format === "string" ? state.data.format : "caption";
   const sourceIdeaId = typeof state.data?.sourceIdeaId === "string" ? state.data.sourceIdeaId : "";
   return <>
@@ -29,6 +32,6 @@ export function ContentGenerator({ ideas }: { ideas: Pick<ContentIdea, "id" | "t
       </form>
       {state.message && <p role="status" className={`mt-4 text-sm ${state.status === "error" ? "text-red-600" : "text-emerald-700"}`}>{state.message}</p>}
     </section>
-    {text && <section><h2 className="mb-3 text-lg font-semibold">Edit and save your generated draft</h2><DraftForm key={runId} ideas={ideas} defaultText={text} initialType={format} generationRunId={runId} sourceIdeaId={sourceIdeaId} /></section>}
+    {text && <section><h2 className="mb-3 text-lg font-semibold">Edit and save your generated draft</h2>{quality && <QualityPanel report={quality} basis="Scores of the text as it was generated." className="mb-6" />}<DraftForm key={runId} ideas={ideas} defaultText={text} initialType={format} generationRunId={runId} sourceIdeaId={sourceIdeaId} /></section>}
   </>;
 }

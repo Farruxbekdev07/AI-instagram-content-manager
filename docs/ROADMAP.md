@@ -75,3 +75,5 @@ The sections below are the engineering checklists behind these milestones.
 - [x] Gemini idea and content generation with workspace quota and history
 - [x] Secure video upload and library
 - [x] Regenerate a single section of a draft (mocked Gemini only)
+- [x] Content quality scores with reasons and advice, by fixed rules
+- [ ] Quality evaluator that asks a model, for what rules cannot see (taste, grammar, truth); paid, so it needs a decision first

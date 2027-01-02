@@ -104,7 +104,7 @@ export async function generateContentAction(_previous: FormActionState, formData
       sourceIdea,
       correlationId,
     });
-    return { status: "success", message: "Content generated. Edit it below before saving.", data: { text: result.text, runId: result.runId, format: parsed.data.format, sourceIdeaId: parsed.data.sourceIdeaId } };
+    return { status: "success", message: "Content generated. Edit it below before saving.", data: { text: result.text, runId: result.runId, quality: result.quality, format: parsed.data.format, sourceIdeaId: parsed.data.sourceIdeaId } };
   } catch (error) {
     return generationFailure(error, correlationId, workspace.id);
   }

@@ -1,11 +1,12 @@
 # Session handoff
 
-Updated 2027-01-02, 08:22 UTC. Marks: **[now]** checked while writing, **[earlier]** checked live before, **[user]** reported by the user, **[unverified]** not checked.
+Updated 2027-01-02, 08:48 UTC. Marks: **[now]** checked while writing, **[earlier]** checked live before, **[user]** reported by the user, **[unverified]** not checked.
 Re-check anything that can change (deploys, provider state, prices) before relying on it.
 
 **In short**
 - New: **plans, customer credits, orders and checkout** ([BILLING](BILLING.md)), off until `BILLING_ENABLED=true`. Tested locally; not deployed, migrations `0009` to `0011` not applied.
-- New: **one section of a draft can be regenerated** (hook, body, call to action, hashtags), on the page of a saved draft ([ARCHITECTURE](ARCHITECTURE.md)). Tested with a mocked Gemini; not deployed, and not looked at in a browser yet. No migration.
+- New: **content quality scores** for drafts, series and episodes: eight criteria from 0 to 100, with a reason and advice for weak ones ([ARCHITECTURE](ARCHITECTURE.md#content-quality)). Fixed rules, no AI request, no migration. Not deployed, and not looked at in a browser yet.
+- **One section of a draft can be regenerated** (hook, body, call to action, hashtags), on the page of a saved draft ([ARCHITECTURE](ARCHITECTURE.md)). Tested with a mocked Gemini; not deployed, and not looked at in a browser yet. No migration.
 - **Payme** ([BILLING](BILLING.md#payme)), written from its documentation and tested against a stand-in. Off without keys; no request was ever sent to Payme.
 - All planned MVP features exist in code. What is left is mostly checking them with real services and preparing the launch.
 - **Staging runs `5d940c8`** [now], deployed by the user on 2027-01-02. Music, trimming, and script and `.srt` export work there. Railway stays on the Free plan, so keep pushing once per finished piece; [LOCAL_TESTING](LOCAL_TESTING.md) lists what is still unchecked.
@@ -31,8 +32,8 @@ AI Instagram Video Studio for creators in Uzbekistan and Central Asia: idea → 
 Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMITS.md), [DATABASE_SCHEMA](DATABASE_SCHEMA.md), [ROADMAP](ROADMAP.md), [PUBLISHING](PUBLISHING.md).
 
 ## 2. Git state [now]
-- Branch `feat/mvp-foundation`. Latest code commit: "feat: regenerate one section of a draft", after `aa7e2b6`, whose CI and Trigger.dev deploy succeeded.
-- 47 commits ahead of `origin/main`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own. No open PR, stash or extra worktree.
+- Branch `feat/mvp-foundation`. Latest code commit: "feat: score content quality and advise on weak points", after `4c44792`, whose CI and Trigger.dev deploy succeeded.
+- 48 commits ahead of `origin/main`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own. No open PR, stash or extra worktree.
 - **Uncommitted, all to be left alone:**
   - `.env.example`: one blank line added (the user's).
   - `.claude/`, `.mcp.json`, `CLAUDE.md`: untracked Trigger.dev agent setup (the user's).
@@ -44,6 +45,7 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | Sign-in, workspace, profile, ideas, drafts and revisions | Done | Sign-in works [earlier]; the rest [unverified] |
 | AI ideas and drafts (Gemini) | Done | [unverified]; same provider path as the failing series flow |
 | Regenerate one section of a draft | Done against a mocked Gemini | Not deployed; needs a working Gemini |
+| Content quality scores | Done; rules, not a model | Not deployed; needs no Gemini on saved content |
 | AI story series and episodes | Done | **Fails: Gemini unavailable**, see section 10 |
 | Series written by hand, no AI | Done | Works [earlier] |
 | Storyboard editor | Done | Works [earlier] |
@@ -82,6 +84,7 @@ Decisions to keep:
 - A payment is always recorded, even when its plan cannot be given; such orders wait in `/admin/billing`. Money refunds do not take plans or credits back automatically.
 - Payme has two products with different keys. Both are supported, because which one the contract will be for is not known. Provider records change in one transaction with the order (`OrderGateway.transaction`).
 - A draft stays one text. Its sections are found by the headings `HOOK`, `CALL TO ACTION` and `HASHTAGS`, which must stay as they are in `features/drafts/sections.ts`, or older drafts lose their sections.
+- Quality scores come from fixed rules, so they cost nothing and can be worked out each time a page is shown. They are advice: nothing is changed or blocked because of one. A criterion that cannot be judged is left out.
 - A regenerated section is saved before its generation counts as successful, so a failed save is refunded.
 - A refund reported before its payment closes the order, so the late payment report gives nothing.
 - Error monitoring sends a fixed list of fields ([ARCHITECTURE](ARCHITECTURE.md#operations)), never messages, URLs, or user, workspace or file IDs. The official SDK was left out because it collects much more by default.
@@ -141,7 +144,7 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - Local: FFmpeg is not in the project. A temporary copy is in `%TEMP%\claude\s\294998746722\scratchpad\ff` and a temporary PostgreSQL 16 (port 5499, databases `t1` to `t3`, stopped) in `...\scratchpad\pg`. Both may disappear. Start and stop it with `node_modules/@embedded-postgres/windows-x64/native/bin/pg_ctl.exe -D data -o "-p 5499" -l log.txt -w start` (`-m fast stop`) inside `pg`, with its output redirected, or the shell hangs. Then set `TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5499/t1` and both FFmpeg variables.
 
 ## 10. Bugs, test status, unfinished work
-**Checks on the draft-section commit, before pushing:** 567 tests passed, 3 skipped (real bucket), 0 failed; lint, typecheck, build and `db:check` clean [now].
+**Checks on the content-quality commit, before pushing:** 611 tests passed, 3 skipped (real bucket), 0 failed; lint, typecheck, build and `db:check` clean [now].
 
 **Voice-over controls on staging:** missing on 2027-01-01, visible since the deployment of 2027-01-02, so the price, key and worker settings are seen by the website. No voice-over was generated.
 

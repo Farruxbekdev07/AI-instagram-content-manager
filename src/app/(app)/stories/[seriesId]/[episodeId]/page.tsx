@@ -8,7 +8,9 @@ import { listReels, reelsReady } from "@/server/reels/service";
 import { listSceneClips, sceneClipSettings } from "@/server/scene-clips";
 import { listSceneVoices, sceneVoicesReady } from "@/server/scene-voices";
 import { listEpisodeMedia } from "@/server/story-media";
-import { getEpisode } from "@/server/story-repository";
+import { QualityPanel } from "@/features/quality/quality-panel";
+import { episodeQuality } from "@/server/quality";
+import { getEpisode, listEpisodes } from "@/server/story-repository";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 
 export const maxDuration = 120;
@@ -34,12 +36,14 @@ export default async function EpisodePage({ params }: { params: Promise<{ series
   if (!ids.success || !found || found.series.id !== ids.data.seriesId) notFound();
   const { series, episode } = found;
   const { reel, clips, voices } = await loadProduction(workspace.id, episode.id);
+  const quality = episode.scenes.length ? await episodeQuality(series, episode, await listEpisodes(workspace.id, series.id)) : null;
   return <div className="mx-auto max-w-3xl p-5 pt-20 md:p-10 md:pt-10">
     <Link href={`/stories/${series.id}`} className="text-sm text-brand">← {series.title}</Link>
     <header className="mb-6 mt-5 flex flex-wrap items-start justify-between gap-4">
       <div><h1 className="text-3xl font-semibold tracking-tight">Episode {episode.number}</h1><p className="mt-2 text-sm text-muted">Create a picture or clip from each prompt, attach it to its scene, add a recorded or generated voice-over, then join everything into one Reel.</p></div>
       <GenerateEpisodeButton episodeId={episode.id} regenerate={episode.scenes.length > 0} />
     </header>
+    {quality && <QualityPanel report={quality} basis="The saved version of this episode." className="mb-6" />}
     <EpisodeEditor key={episode.id} series={{ visualStyle: series.visualStyle, characters: series.characters }} episode={{ id: episode.id, title: episode.title, summary: episode.summary, scenes: episode.scenes, caption: episode.caption, hashtags: episode.hashtags }} reel={reel} clips={clips} voices={voices} />
   </div>;
 }

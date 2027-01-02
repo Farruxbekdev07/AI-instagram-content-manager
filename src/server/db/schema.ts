@@ -699,6 +699,8 @@ export const paymentOrders = pgTable(
     providerReference: text("provider_reference"),
     status: text("status").$type<"pending" | "paid" | "refunded">().notNull().default("pending"),
     idempotencyKey: text("idempotency_key").notNull(),
+    /** The provider's payment page, kept so that a repeated click opens the same one. */
+    checkoutUrl: text("checkout_url"),
     createdAt: createdAt(),
     /** No new payment may begin after this. One already made is still accepted. */
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
@@ -717,6 +719,31 @@ export const paymentOrders = pgTable(
   ],
 );
 
+/** Payments as Payme's Merchant API sees them. Times are its milliseconds, so a repeated question gets the same answer. */
+export const paymeTransactions = pgTable(
+  "payme_transactions",
+  {
+    /** Payme's ID. */
+    id: text("id").primaryKey(),
+    orderId: uuid("order_id").notNull().references(() => paymentOrders.id),
+    amountTiyin: bigint("amount_tiyin", { mode: "number" }).notNull(),
+    /** 1 created, 2 performed, -1 canceled before and -2 after it was performed. */
+    state: integer("state").$type<1 | 2 | -1 | -2>().notNull().default(1),
+    reason: integer("reason"),
+    /** When Payme created it; the 12 hours count from here. */
+    paymeTime: bigint("payme_time", { mode: "number" }).notNull(),
+    createTime: bigint("create_time", { mode: "number" }).notNull(),
+    performTime: bigint("perform_time", { mode: "number" }).notNull().default(0),
+    cancelTime: bigint("cancel_time", { mode: "number" }).notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex("payme_transactions_open_order_uq").on(table.orderId).where(sql`${table.state} > 0`),
+    index("payme_transactions_time_idx").on(table.paymeTime),
+    check("payme_transactions_valid", sql`${table.state} in (1, 2, -1, -2) and ${table.amountTiyin} > 0`),
+  ],
+);
+
+export type PaymeTransaction = typeof paymeTransactions.$inferSelect;
 export type PaymentOrder = typeof paymentOrders.$inferSelect;
 export type Subscription = typeof subscriptions.$inferSelect;
 export type CreditAccount = typeof creditAccounts.$inferSelect;

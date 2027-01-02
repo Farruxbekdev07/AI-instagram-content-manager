@@ -208,14 +208,37 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("orders and payments", () => {
       const workspaceId = await createWorkspace();
       const { orderId } = await checkout(workspaceId);
       const refund = (reference = `p-${orderId}`) => orders().markRefunded({ orderId, reference });
-      expect(await refund()).toBe("not_paid");
       await pay(workspaceId, orderId);
-      expect(await refund("another")).toBe("not_paid");
+      expect(await refund("another")).toBe("other_payment");
       expect((await Promise.all([refund(), refund()])).sort()).toEqual(["refunded", "repeated"]);
       expect(await pay(workspaceId, orderId)).toBe("already_paid");
       expect((await getBillingOverview(workspaceId)).plan.id).toBe("starter");
       expect(await ordersNeedingAttention(ADMIN)).toMatchObject([{ id: orderId, status: "refunded" }]);
     });
+  });
+
+  it("opens the same payment page again, and a new order if the page could not be made", async () => {
+    const workspaceId = await createWorkspace();
+    const requestKey = randomUUID();
+    const createCheckout = vi.fn(async ({ id }: { id: string }) => ({ url: `https://pay.test/${id}` }));
+    const providers = fake({ createCheckout });
+    const first = await checkout(workspaceId, PLAN, { requestKey, providers });
+    expect(await checkout(workspaceId, PLAN, { requestKey, providers })).toEqual(first);
+    expect(createCheckout).toHaveBeenCalledTimes(1);
+    const key = randomUUID();
+    createCheckout.mockRejectedValueOnce(new Error("timeout"));
+    await expect(checkout(workspaceId, PLAN, { requestKey: key, providers })).rejects.toMatchObject({ reason: "provider_failed" });
+    await checkout(workspaceId, PLAN, { requestKey: key, providers });
+    const [, failed, retried] = createCheckout.mock.calls.map(([{ id }]) => id);
+    expect(retried).not.toBe(failed);
+  });
+
+  it("closes an order whose refund is reported before its payment", async () => {
+    const workspaceId = await createWorkspace();
+    const { orderId } = await checkout(workspaceId);
+    expect(await orders().markRefunded({ orderId, reference: `p-${orderId}` })).toBe("refunded");
+    expect(await pay(workspaceId, orderId)).toBe("already_paid");
+    expect((await getBillingOverview(workspaceId)).plan.id).toBe("free");
   });
 
   describe("webhook", () => {

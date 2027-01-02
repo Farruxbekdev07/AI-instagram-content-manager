@@ -43,6 +43,8 @@ The ledger tables have no foreign keys, so records survive an account purge. The
 
 `drizzle/0010_payment_orders.sql` adds **payment_orders** (one purchase: contents, price in so'm, provider, payment reference, status). It has no foreign key, so payment records survive an account purge. Until it is applied, plans are shown but cannot be bought.
 
+`drizzle/0011_payme.sql` adds **payme_transactions** (one payment as Payme's Merchant API sees it: its ID, order, amount in tiyin, state, cancel reason and times in milliseconds) and the column `payment_orders.checkout_url`. A partial unique index allows one unfinished or paid payment per order. Until it is applied, nothing can be bought.
+
 Catalog tables do not exist yet.
 
 ## Data rules

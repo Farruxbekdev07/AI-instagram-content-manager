@@ -1,11 +1,11 @@
 # Plans and credits
 
-Code: `src/server/billing`. Tables: migrations `0009` and `0010`. **Off by default.** Plans are activated by an administrator or bought through an order; only a pretend payment provider exists. Checked locally only.
+Code: `src/server/billing`. Tables: migrations `0009` to `0011`. **Off by default.** Plans are activated by an administrator or bought through an order; there is a pretend payment provider and Payme, which has only met a stand-in of itself. Checked locally only.
 
 ## Turning it on
 Order matters. With billing on and no `0009`, generation and uploads fail.
 
-1. Apply migrations `0009` and `0010` (they add six tables and change nothing else).
+1. Apply migrations `0009`, `0010` and `0011` (they add seven tables and change nothing else).
 2. Set `BILLING_ADMIN_USER_IDS` and restart. Open `/admin/billing` and prepare the plans of existing customers; nobody is charged yet.
 3. Set `BILLING_ENABLED=true` and restart.
 
@@ -74,16 +74,61 @@ These records belong to the workspace and are deleted with it. Orders stay.
 - A payment is always recorded. If the plan or credits cannot be given (the workspace moved to a larger plan meanwhile, or was deleted), the order appears under "Orders that need you" in `/admin/billing`, with a button to try again.
 - **Refunds** are made at the provider. The order becomes `refunded` and is shown to administrators for 30 days. Plans and credits are **not** taken back automatically.
 - `payment_orders` (migration `0010`) has no foreign key: payment records stay when a workspace is deleted.
+- Repeating a click opens the same payment page. If the page could not be made, the next click makes a new order.
 
 ## Trying it without money
 Set `PAYMENTS_TEST_MODE=true`, `BILLING_ENABLED=true` and some `BILLING_PRICES`. Billing administrators, and nobody else, then see "Test payment (no money)" in `/billing`. It sends a signed event through the same webhook code a real provider uses. To try a refund, open `/billing/test-payment?order=<id>` again. Leave it unset in production.
+
+## Payme
+Written from the documentation on 2027-01-02 and tested against a stand-in. **No request has ever been sent to Payme.**
+
+Payme documents two separate products. Each has its own contract, keys and protocol, and either one is enough:
+
+| | `payme` | `payme-checkout` |
+|---|---|---|
+| Product | [Merchant API](https://developer.help.paycom.uz/protokol-merchant-api/) | [Payment page API](https://docs.payme.uz/api/create-order/) |
+| Customer goes to | A link we build; nothing is sent | The `checkout_url` Payme returns |
+| Payme reports with | JSON-RPC calls while the customer pays | One signed callback, repeated until accepted |
+| Proof of the sender | HTTP Basic: login and key | SHA-1 signature with the key |
+| Address to give Payme | `https://<site>/api/payments/payme` | None: sent with each order |
+
+| Variable (website only) | Meaning |
+|---|---|
+| `PAYME_MODE` | `test`: billing administrators only; the Merchant API uses the sandbox. `live`: every customer. Anything else: off |
+| `PAYME_MERCHANT_ID`, `PAYME_MERCHANT_KEY` | Merchant API: the web cash desk's ID and key. The sandbox has its own key (`TEST_KEY`) |
+| `PAYME_MERCHANT_LOGIN` | Optional, `Paycom` by default. The documentation says to ask Payme for it |
+| `PAYME_CHECKOUT_MERCHANT_ID`, `PAYME_CHECKOUT_KEY` | Payment page API: merchant number and payment key |
+
+`NEXT_PUBLIC_APP_URL` must be the site's `https` address, or Payme stays off.
+
+**Merchant API**
+- Methods: `CheckPerformTransaction`, `CreateTransaction`, `PerformTransaction`, `CancelTransaction`, `CheckTransaction`, `GetStatement`. Not built: `SetFiscalData` (optional) and the receipt details in `CheckPerformTransaction`.
+- The cash desk must have one account field, `order_id`, and one-time accounts.
+- Payments are kept in `payme_transactions` (migration `0011`). One unfinished or paid payment per order; a second one gets `-31008`.
+- Only `PerformTransaction` gives the plan or credits. A payment not performed within 12 hours of Payme's creation time is canceled with reason 4.
+- Every answer is HTTP 200, as Payme requires. A wrong login or key gets `-32504`.
+- Our errors for the field `order_id`: `-31050` unknown, `-31051` paid or closed, `-31052` being paid.
+
+**Payment page API**
+- Only `approved` with the right merchant, order, amount, currency and operation gives anything. `reversed` is a refund. Partly refunded payments are refused and logged (`payme_callback_refused`) for a person to decide.
+- There is no separate sandbox address: whether money moves depends on the merchant account. The account published in the documentation (4056281) is refused in `live` mode, because everyone knows its key.
+- The documentation's sample signatures do not match the merchant and currency printed next to them. They match merchant 1396424 with USD or GEL, and the tests use those.
+- The customer comes back through `/api/payments/payme-checkout/return`, because Payme may send them with a POST, which a page cannot take.
+
+Amounts are converted once, in `toTiyin`: whole so'm times 100, and anything else is an error.
+
+Refunds are made in Payme's cabinet and reach us as `CancelTransaction` or `reversed`. They are always accepted: Payme's "already delivered" answer (`-31007`) is not used.
+
+**To try it in the sandbox**, with the owner's approval: apply `0011`; set the test keys, `PAYME_MODE=test`, `BILLING_ENABLED=true`, `BILLING_PRICES` and `BILLING_ADMIN_USER_IDS`; enter the address above in the cash desk's settings; make an order in `/billing` as an administrator; run both scenarios at <https://test.paycom.uz>. Before `live`, settle receipts (fiscalization) with Payme and an accountant.
+
+Payme lists the addresses its calls come from. They are not checked here, since the key already proves the sender; a firewall may add that.
 
 ## Adding a payment provider
 Implement `PaymentProvider` in `billing/provider.ts` and register it in `PAYMENT_PROVIDERS`. Its webhook address is then `/api/payments/<id>`.
 
 - The adapter receives the whole request and returns the response, because Payme and Click each ask several questions per payment in their own format. It must authenticate the sender first.
-- It reaches orders only through `OrderGateway`: `find`, `markPaid`, `markRefunded`, limited to its own orders. Amounts, repeats, plans, credits and audit are handled there.
+- It reaches orders only through `OrderGateway`: `find`, `markPaid`, `markRefunded`, limited to its own orders. `transaction` lets an adapter change its own table together with the order. Amounts, repeats, plans, credits and audit are handled there.
 - Amounts are whole so'm; convert if the provider counts in tiyin.
 - A protocol that asks for its own transaction times or a statement needs a small table of its own.
 
-Not built: a real adapter, automatic renewal, receipts (fiscalization) and discounts.
+Not built: Click, automatic renewal, receipts (fiscalization) and discounts.

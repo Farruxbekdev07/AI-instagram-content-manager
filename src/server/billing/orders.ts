@@ -1,12 +1,13 @@
 import "server-only";
 import { and, desc, eq, gt, isNull, or } from "drizzle-orm";
+import { orderItem } from "@/features/billing/order-text";
 import { getDb, type Transaction } from "../db/client";
 import { paymentOrders, type PaymentOrder, type Subscription } from "../db/schema";
 import { logger } from "../logger";
 import { consumeRateLimit } from "../rate-limit";
 import { billingConfig, billingEnabled, billingPrices, isBillingAdmin, PLAN_IDS, PlanLimitError, type PlanId } from "./config";
 import { syncAccount } from "./credits";
-import { PAYMENT_PROVIDERS, type OrderGateway, type PaidOutcome, type PaymentProvider, type RefundOutcome } from "./provider";
+import { PAYMENT_PROVIDERS, type OrderGateway, type OrderOperations, type PaidOutcome, type PaymentProvider, type RefundOutcome } from "./provider";
 import { BillingChangeError, changeBillingIn, type BillingChange } from "./subscriptions";
 import { testPaymentRequest } from "./test-provider";
 
@@ -77,12 +78,16 @@ export async function startCheckout({ workspaceId, user, item, providerId, reque
   if (order.status !== "pending") return { orderId: order.id, url: returnPath };
   // Also covers a price that changed since: the order would ask for the old one.
   if (order.expiresAt <= now || order.amountUzs !== offer.amountUzs) throw new CheckoutError("key_conflict");
+  if (order.checkoutUrl) return { orderId: order.id, url: order.checkoutUrl };
   try {
-    const { url } = await provider.createCheckout({ id: order.id, amountUzs: order.amountUzs, returnPath });
+    const { url } = await provider.createCheckout({ id: order.id, amountUzs: order.amountUzs, description: orderItem(order), expiresAt: order.expiresAt, returnPath });
+    await getDb().update(paymentOrders).set({ checkoutUrl: url }).where(eq(paymentOrders.id, order.id));
     logger.info("checkout_started", { orderId: order.id, provider: provider.id });
     return { orderId: order.id, url };
   } catch (error) {
     logger.error("checkout_failed", error, { orderId: order.id, provider: provider.id });
+    // The provider may know this order already and refuse it a second time, so the next try makes a new one.
+    await getDb().update(paymentOrders).set({ idempotencyKey: `failed:${order.id}`, expiresAt: now }).where(and(eq(paymentOrders.id, order.id), isNull(paymentOrders.checkoutUrl)));
     throw new CheckoutError("provider_failed");
   }
 }
@@ -122,44 +127,53 @@ async function fulfill(tx: Transaction, order: PaymentOrder, now: Date): Promise
   return true;
 }
 
-/** The orders of one provider, as that provider may see and change them. */
-export function orderGateway(provider: string, now = () => new Date()): OrderGateway {
+/** The orders of one provider, as that provider may see and change them, inside a transaction. */
+function orderOperations(tx: Transaction, provider: string, now: () => Date): OrderOperations {
   const own = (orderId: string) => and(eq(paymentOrders.id, orderId), eq(paymentOrders.provider, provider));
+  const locked = async (orderId: string) => (await tx.select().from(paymentOrders).where(own(orderId)).for("update"))[0];
+  const report = <T extends string>(event: string, orderId: string, outcome: T): T => {
+    logger.info(event, { orderId, provider, outcome });
+    return outcome;
+  };
   return {
     async find(orderId) {
-      const [order] = await getDb().select().from(paymentOrders).where(own(orderId));
+      const order = await locked(orderId);
       return order ? { id: order.id, amountUzs: order.amountUzs, status: order.status, reference: order.providerReference, payable: order.status === "pending" && order.expiresAt > now() } : null;
     },
     async markPaid({ orderId, reference, amountUzs }) {
-      const outcome = await getDb().transaction(async (tx): Promise<PaidOutcome> => {
-        const [order] = await tx.select().from(paymentOrders).where(own(orderId)).for("update");
-        if (!order) return "not_found";
-        if (order.amountUzs !== amountUzs) return "wrong_amount";
-        if (order.status !== "pending") {
-          if (order.status !== "paid" || order.providerReference !== reference) return "already_paid";
-          if (!order.fulfilledAt) await fulfill(tx, order, now());
-          return "repeated";
-        }
-        // The unique index makes one payment pay for one order, also if both arrive at once.
-        const [paid] = await tx.update(paymentOrders).set({ status: "paid", providerReference: reference, paidAt: now() }).where(own(orderId)).returning();
-        await fulfill(tx, paid, now());
-        return "paid";
-      });
-      logger.info("payment_reported", { orderId, provider, outcome });
-      return outcome;
+      const done = (outcome: PaidOutcome) => report("payment_reported", orderId, outcome);
+      const order = await locked(orderId);
+      if (!order) return done("not_found");
+      if (order.amountUzs !== amountUzs) return done("wrong_amount");
+      if (order.status !== "pending") {
+        if (order.status !== "paid" || order.providerReference !== reference) return done("already_paid");
+        if (!order.fulfilledAt) await fulfill(tx, order, now());
+        return done("repeated");
+      }
+      // The unique index makes one payment pay for one order, also if both arrive at once.
+      const [paid] = await tx.update(paymentOrders).set({ status: "paid", providerReference: reference, paidAt: now() }).where(own(orderId)).returning();
+      await fulfill(tx, paid, now());
+      return done("paid");
     },
     async markRefunded({ orderId, reference }) {
-      const outcome = await getDb().transaction(async (tx): Promise<RefundOutcome> => {
-        const [order] = await tx.select().from(paymentOrders).where(own(orderId)).for("update");
-        if (!order) return "not_found";
-        if (order.status === "pending" || order.providerReference !== reference) return "not_paid";
-        if (order.status === "refunded") return "repeated";
-        await tx.update(paymentOrders).set({ status: "refunded", refundedAt: now() }).where(own(orderId));
-        return "refunded";
-      });
-      logger.warn("payment_refund_reported", { orderId, provider, outcome });
-      return outcome;
+      const done = (outcome: RefundOutcome) => report("payment_refund_reported", orderId, outcome);
+      const order = await locked(orderId);
+      if (!order) return done("not_found");
+      if (order.status !== "pending" && order.providerReference !== reference) return done("other_payment");
+      if (order.status === "refunded") return done("repeated");
+      await tx.update(paymentOrders).set({ status: "refunded", providerReference: reference, paidAt: order.paidAt ?? now(), refundedAt: now() }).where(own(orderId));
+      return done("refunded");
     },
+  };
+}
+
+export function orderGateway(provider: string, now = () => new Date()): OrderGateway {
+  const transaction: OrderGateway["transaction"] = (work) => getDb().transaction((tx) => work(orderOperations(tx, provider, now), tx));
+  return {
+    transaction,
+    find: (orderId) => transaction((orders) => orders.find(orderId)),
+    markPaid: (payment) => transaction((orders) => orders.markPaid(payment)),
+    markRefunded: (refund) => transaction((orders) => orders.markRefunded(refund)),
   };
 }
 

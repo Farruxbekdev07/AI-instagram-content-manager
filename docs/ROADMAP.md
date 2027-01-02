@@ -32,8 +32,9 @@ Priorities for the AI Instagram Video Studio MVP, in order.
 ## Monetization ([design](BILLING.md))
 - [x] Plans, subscriptions, credit ledger, limits, manual activation with audit (off until `BILLING_ENABLED=true`; tested locally)
 - [x] Prices, orders, checkout and webhook (tested with a pretend provider only)
-- [ ] Apply migrations `0009` and `0010`; decide plan contents and prices
-- [ ] Merchant contract and adapter for the first payment provider (Payme or Click)
+- [x] Payme adapter: Merchant API and payment page (tested against a stand-in only)
+- [ ] Apply migrations `0009` to `0011`; decide plan contents and prices
+- [ ] Payme contract and keys, sandbox run, receipts (fiscalization), then the first real payment
 
 ## M4 — Copilot, then AutoPilot
 - [ ] Scheduling with approval, then automation rules; agent runtime that enforces the registry

@@ -14,6 +14,7 @@ import { createPresignedObjectUrl, getObjectStorageConfig } from "../video-stora
 import { connectedAccount, expireAccount, readAccountToken, workspaceOwnerIds } from "./connection";
 import { checkInstagramContent, INSTAGRAM_SCOPES, instagramConfigured, InstagramError, instagramPublisher } from "./instagram";
 import { decidePublish } from "./policy";
+import { publicationPermission, type Permission } from "./settings";
 import type { PublicationContent, SocialPublisherAdapter } from "./types";
 
 /** After this a publication without a result is given up, so it cannot block the account. */
@@ -65,10 +66,24 @@ const giveUp = (row: Publication, errorCategory: string) => (row.publishRequeste
   // Skipped if the request went out since the row was read.
   : finish(row, { status: "failed", errorCategory }, { unsentOnly: true }));
 
-async function giveUpExpired(workspaceId: string) {
+export async function giveUpExpired(workspaceId: string) {
   const expired = await getDb().select().from(publications)
     .where(and(eq(publications.workspaceId, workspaceId), eq(publications.status, "publishing"), lt(publications.createdAt, new Date(Date.now() - DEADLINE_MS))));
   for (const row of expired) await giveUp(row, "timed_out");
+}
+
+/** Whether this exact video and caption is, or may be, on the account already. */
+export async function postedBefore(workspaceId: string, accountId: string, fingerprint: string): Promise<boolean> {
+  const rows = await getDb().select({ id: publications.id }).from(publications)
+    .where(and(eq(publications.workspaceId, workspaceId), eq(publications.accountId, accountId), eq(publications.fingerprint, fingerprint), inArray(publications.status, ["published", "outcome_unknown"]))).limit(1);
+  return rows.length > 0;
+}
+
+/** Repeating this starts no second run. */
+export async function dispatchPublication(row: Pick<Publication, "id" | "workspaceId">, queue: PublicationQueue) {
+  const triggerRunId = await queue.dispatch(row);
+  await getDb().update(publications).set({ triggerRunId }).where(owned(row.workspaceId, row.id));
+  logger.info("publication_dispatched", { publicationId: row.id, triggerRunId });
 }
 
 export type PublishInput = { workspaceId: string; userId: string; assetId: string; accountId: string; fingerprint: string; aiLabel: boolean; repeat: boolean };
@@ -93,8 +108,7 @@ export async function startPublication({ workspaceId, userId, assetId, accountId
   if (problem) throw new PublishRequestError(problem);
 
   await giveUpExpired(workspaceId);
-  const [earlier] = await getDb().select({ id: publications.id }).from(publications)
-    .where(and(eq(publications.workspaceId, workspaceId), eq(publications.accountId, accountId), eq(publications.fingerprint, fingerprint), inArray(publications.status, ["published", "outcome_unknown"]))).limit(1);
+  const earlier = await postedBefore(workspaceId, accountId, fingerprint);
   if (earlier && !repeat) throw new PublishRequestError("This video with this caption may already be on Instagram. Check there, then confirm that you want to post it again.");
   if (!(await consumeRateLimit("publications", workspaceId))) throw new PublishRequestError("Too many attempts. Wait a few minutes and try again.");
 
@@ -106,9 +120,7 @@ export async function startPublication({ workspaceId, userId, assetId, accountId
   });
   if (!row) throw new PublishRequestError("Another video is being published. Wait for it to finish.");
   try {
-    const triggerRunId = await queue.dispatch(row);
-    await getDb().update(publications).set({ triggerRunId }).where(owned(workspaceId, row.id));
-    logger.info("publication_dispatched", { publicationId: row.id, triggerRunId });
+    await dispatchPublication(row, queue);
   } catch (error) {
     logger.error("publication_dispatch_failed", error, { publicationId: row.id });
     // Should the run exist after all, it finds the publication finished and does nothing.
@@ -133,6 +145,8 @@ function failureMessage(category: string | null): string {
     case "missing_permission": return "Instagram did not grant permission to post. Connect the account again and allow it.";
     case "not_authorized_by_owner": return "Only the workspace owner can publish.";
     case "wrong_account": return "The connected Instagram account changed. Check it and publish again.";
+    case "automation_off": return "Automatic posting was turned off before this video was posted.";
+    case "no_authorization": return "The permission to post this video was withdrawn.";
     case "content_changed": return "The video or caption changed. Check it and publish again.";
     case "video_missing": return "The video was deleted before it was posted.";
     case "quota_reached": return "This Instagram account reached its posting limit for 24 hours. Try again later.";
@@ -169,8 +183,10 @@ export async function listPublications(workspaceId: string, assetId: string, lim
 type Ready = { account: SocialAccount; publisher: SocialPublisherAdapter; content: PublicationContent };
 type CreatePublisher = (account: { platformAccountId: string; token: string }) => SocialPublisherAdapter;
 
-/** Asked with current data before preparing and again right before publishing. */
-async function gate(row: Publication, createPublisher: CreatePublisher): Promise<Ready | { refused: string }> {
+type Subject = Pick<Publication, "workspaceId" | "accountId" | "videoAssetId" | "aiLabel">;
+
+/** Whether this video may become public now, with current data. */
+export async function checkPublishing(row: Subject, permission: Permission): Promise<Omit<Ready, "publisher"> | { refused: string }> {
   const [account] = await getDb().select().from(socialAccounts).where(and(eq(socialAccounts.id, row.accountId), eq(socialAccounts.workspaceId, row.workspaceId))).limit(1);
   const [asset] = row.videoAssetId ? await findVideoAsset(row.workspaceId, row.videoAssetId) : [];
   if (!account) return { refused: "account_not_active" };
@@ -178,11 +194,18 @@ async function gate(row: Publication, createPublisher: CreatePublisher): Promise
   const ownerIds = await workspaceOwnerIds(row.workspaceId);
   for (const ownerId of ownerIds) if (await findPendingDeletion(ownerId)) return { refused: "account_deletion" };
   const decision = decidePublish({
-    workspaceId: row.workspaceId, ownerIds, mode: "manual", trigger: "publish_now", account: connectedAccount(account), requiredScopes: INSTAGRAM_SCOPES, fingerprint: contentFingerprint(asset),
-    authorization: row.authorizedBy ? { kind: "publish_now", userId: row.authorizedBy, accountId: row.accountId, fingerprint: row.fingerprint } : null,
+    workspaceId: row.workspaceId, ownerIds, account: connectedAccount(account), requiredScopes: INSTAGRAM_SCOPES, fingerprint: contentFingerprint(asset), ...permission,
   });
   if (!decision.allowed) return { refused: decision.reason };
-  return { account, content: publicationContent(asset, row.aiLabel), publisher: createPublisher({ platformAccountId: account.platformAccountId, token: readAccountToken(account)! }) };
+  return { account, content: publicationContent(asset, row.aiLabel) };
+}
+
+/** Asked before preparing and again right before publishing. */
+async function gate(row: Publication, createPublisher: CreatePublisher): Promise<Ready | { refused: string }> {
+  const allowed = await checkPublishing(row, await publicationPermission(row));
+  if ("refused" in allowed) return allowed;
+  const { account } = allowed;
+  return { ...allowed, publisher: createPublisher({ platformAccountId: account.platformAccountId, token: readAccountToken(account)! }) };
 }
 
 async function publishedEnding(publisher: SocialPublisherAdapter, postId?: string): Promise<Ending> {

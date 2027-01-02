@@ -642,6 +642,58 @@ export const publicationEvents = pgTable(
   (table) => [index("publication_events_publication_idx").on(table.publicationId, table.createdAt)],
 );
 
+/** How a workspace plans and posts. No row means the defaults: nothing is posted by itself. */
+export const publishingSettings = pgTable(
+  "publishing_settings",
+  {
+    workspaceId: uuid("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+    /** IANA name; the calendar shows and reads times in it. */
+    timeZone: text("time_zone").notNull().default("Asia/Tashkent"),
+    mode: text("mode").$type<"manual" | "approval">().notNull().default("manual"),
+    updatedAt: updatedAt(),
+  },
+  (table) => [check("publishing_settings_mode_valid", sql`${table.mode} in ('manual', 'approval')`)],
+);
+
+/**
+ * One planned post. With an approval it is posted to Instagram at its time;
+ * without one it is a plan the person carries out and marks as done.
+ */
+export const calendarEntries = pgTable(
+  "calendar_entries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    brandId: uuid("brand_id"),
+    title: text("title").notNull(),
+    note: text("note").notNull().default(""),
+    scheduledAt: timestamp("scheduled_at", { withTimezone: true }).notNull(),
+    // The plan outlives a deleted draft or video.
+    draftId: uuid("draft_id").references(() => contentDrafts.id, { onDelete: "set null" }),
+    videoAssetId: uuid("video_asset_id").references(() => videoAssets.id, { onDelete: "set null" }),
+    /** The owner who allowed posting exactly `approvedFingerprint` to `approvedAccountId`. */
+    approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
+    approvedAccountId: uuid("approved_account_id").references(() => socialAccounts.id, { onDelete: "set null" }),
+    approvedFingerprint: text("approved_fingerprint"),
+    aiLabel: boolean("ai_label").notNull().default(false),
+    /** The owner knows that this video was posted before. */
+    repeat: boolean("repeat").notNull().default(false),
+    /** Set once, when its time comes; an entry is never posted twice. */
+    publicationId: uuid("publication_id").references(() => publications.id, { onDelete: "set null" }),
+    /** Why it was not even tried. */
+    problem: text("problem"),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("calendar_entries_workspace_time_idx").on(table.workspaceId, table.scheduledAt),
+    index("calendar_entries_due_idx").on(table.scheduledAt).where(sql`${table.approvedBy} is not null and ${table.publicationId} is null and ${table.problem} is null and ${table.doneAt} is null`),
+    uniqueIndex("calendar_entries_publication_uq").on(table.publicationId),
+    foreignKey({ columns: [table.workspaceId, table.brandId], foreignColumns: [brands.workspaceId, brands.id], name: "calendar_entries_brand_tenant_fk" }).onDelete("cascade"),
+  ],
+);
+
 /**
  * A paid plan of a workspace. No open row means the Free plan. A row is open until
  * it is `expired`; `canceled` keeps the plan until the period ends.
@@ -825,6 +877,7 @@ export type PaymentOrder = typeof paymentOrders.$inferSelect;
 export type Subscription = typeof subscriptions.$inferSelect;
 export type CreditAccount = typeof creditAccounts.$inferSelect;
 export type SocialAccount = typeof socialAccounts.$inferSelect;
+export type CalendarEntry = typeof calendarEntries.$inferSelect;
 export type Publication = typeof publications.$inferSelect;
 export type StoryMedia = typeof storyMedia.$inferSelect;
 export type ReelRender = typeof reelRenders.$inferSelect;

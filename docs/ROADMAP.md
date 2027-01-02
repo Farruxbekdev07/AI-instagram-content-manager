@@ -45,7 +45,11 @@ Priorities for the AI Instagram Video Studio MVP, in order.
 - [ ] Payme contract and keys, sandbox run, receipts (fiscalization), then the first real payment
 
 ## M4 — Copilot, then AutoPilot
-- [ ] Scheduling with approval, then automation rules; agent runtime that enforces the registry
+- [x] Content calendar: plan posts by brand, in a time zone, done by hand (Uzbek, Russian, English)
+- [x] Scheduled posting of a video the owner approved (tested against a fake Instagram only)
+- [ ] Apply migration `0013` and check the calendar on staging; one real scheduled post once the Meta app exists
+- [ ] Notifications about failed and due posts
+- [ ] Automation rules; agent runtime that enforces the registry
 
 ## Deferred (universal expansion)
 Service catalog, second providers, a full admin panel, analytics, other platforms.

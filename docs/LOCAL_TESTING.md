@@ -37,6 +37,7 @@ Without a database or FFmpeg the tests that need them are skipped, not failed: r
 | Trimming and conversion to MP4 | FFmpeg, PostgreSQL | Storage, Trigger.dev |
 | Reel requests, uploads, scheduled cleanup, cancellation | PostgreSQL | Storage, Trigger.dev |
 | Instagram connection, Publish Now, token renewal | PostgreSQL | Instagram, storage, Trigger.dev |
+| Calendar, approvals, scheduled posts, time zones | PostgreSQL, with and without migration `0013` | Sign-in, Instagram, storage, Trigger.dev |
 | Error monitoring | Event building and filtering | Sentry |
 | Editor, Reel and publish panel behaviour | React in jsdom | Server actions |
 
@@ -70,6 +71,15 @@ Apply migration `0012` first; until then the brand menu is not shown and nothing
 7. **New account** (another email address): the welcome screen opens in the language of the browser. Answer up to the niche, close the tab and sign in again: it continues at the audience. Finish: the dashboard opens, and `/onboarding` leads back to it. An SMM specialist or agency is invited to add a client.
 8. **Phone width:** repeat 2 and 7.
 9. **AI, needs a working Gemini and the owner's approval for each request:** generate ideas with a brand selected. The history shows the brand's name.
+
+## Checking the calendar on staging
+Apply migration `0013` first; until then the page says it is not ready. Nothing here needs an AI request. Steps 1 to 4 need no Instagram.
+
+1. Open "Content calendar". Plan a post for tomorrow: it appears on its day at the right time. Change the time zone: the shown time changes.
+2. Open a saved draft and choose "Add to calendar": title, draft and brand are filled in.
+3. Plan a post for a time that has passed: it is listed under "Needs your attention". Choose "I posted it".
+4. Switch brands, and "All brands". Repeat 1 at phone width and in Uzbek and Russian. Delete the test entries.
+5. **Needs the Meta app and the owner's approval, because it makes a real public post:** turn on automatic posting, approve a video for 10 minutes later and wait.
 
 ## Checking content quality
 The scores come from fixed rules, so opening a page never calls an AI. No migration is needed. Expected scores are for version 2 of the rules ("fix: calibrate the content quality rules"); `74cb434` still has version 1, which gives some good Uzbek posts a low score.

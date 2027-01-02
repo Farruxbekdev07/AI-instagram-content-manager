@@ -10,7 +10,7 @@ import { selectBrandAction } from "./actions";
 import { announceBrand } from "./brand-forms";
 
 /** One item's page shows one brand's content. After switching, its list is the right place. */
-export const listOf = (path: string) => /^\/(ideas|drafts|stories|brands)\/./.exec(path) ? `/${path.split("/")[1]}` : null;
+export const listOf = (path: string) => /^\/(ideas|drafts|stories|brands|calendar)\/./.exec(path) ? `/${path.split("/")[1]}` : null;
 
 export function BrandSwitcher({ brands, selectedId, language }: { brands: { id: string; name: string }[]; selectedId: string; language: ContentLanguage }) {
   const { state, pending, formProps } = usePreservedActionForm(selectBrandAction);

@@ -11,7 +11,7 @@ Browser
         -> content, AI generation (Gemini adapter), video
      -> PostgreSQL via Drizzle
      -> private S3-compatible storage (presigned URLs)
-Trigger.dev schedules (hourly) -> file cleanup, account deletion
+Trigger.dev schedules -> file cleanup, account deletion (hourly), due posts of the calendar (every 5 minutes)
 ```
 All work runs inside a request.
 
@@ -84,6 +84,9 @@ Scene files no scene uses are deleted two days after their last change by the cl
 **AI.** With a brand, its fields take the place of the creator profile in the prompt data, one sentence asks for its voice, and the run records `+brand-v1` after the prompt version. Without a brand the prompts are word for word as before.
 
 **Texts** of these screens are in `features/i18n/messages.ts`; the types make a missing translation a compile error.
+
+## Content calendar
+`/calendar` shows planned posts by month, per brand or for all brands, in Uzbek, Russian or English. `server/calendar.ts` holds the rules, `features/calendar/time.ts` the time zones (no library). An entry keeps its plan when its draft or video is deleted. Posting at a time is part of the publishing module, see [PUBLISHING](PUBLISHING.md#calendar).
 
 ## Video trimming
 `src/server/video-edit.ts` makes a trimmed copy; the original never changes. The new `video_assets` row, with status `processing`, is itself the job: `metadata.edit` names the source and the range, and the size reserved counts against the quota. The Trigger.dev task `video-edit` encodes it again with FFmpeg (`src/server/reels/trim.ts`): an exact cut, H.264 and AAC, 30 fps, at most 1920 pixels a side and 180 seconds, without an edit list. One at a time per workspace; deleting the row cancels it. HDR recordings are not converted specially, so their colors can look paler.

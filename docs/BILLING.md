@@ -15,7 +15,7 @@ To switch off, clear `BILLING_ENABLED`. Credits held at that moment are still se
 |---|---|
 | `BILLING_ENABLED` | `true` enforces plans. Anything else: only the operator limits apply, as before |
 | `BILLING_ADMIN_USER_IDS` | Sign-in IDs (Settings, "Account ID"), comma-separated. Empty: nobody. A workspace owner is not an administrator |
-| `BILLING_CONFIG` | Optional JSON with the values to change, for example `{"plans":{"starter":{"credits":400}},"costs":{"voice":2}}`. An invalid value stops generation and logs `billing_config_invalid` |
+| `BILLING_CONFIG` | Optional JSON with the values to change, for example `{"plans":{"starter":{"credits":400}},"costs":{"voice":2}}`. An invalid value stops generation and logs `billing_config_invalid`. A plan may also have `brands`, the number of active brands; no plan has it, which means no limit |
 
 ## Plans
 Starting values, **to be decided by the owner before launch**. Prices are set separately ([Buying](#buying)).

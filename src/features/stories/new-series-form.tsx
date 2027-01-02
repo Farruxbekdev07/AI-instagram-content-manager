@@ -7,7 +7,7 @@ import { SOURCE_TYPES, STORY_LANGUAGES, VISUAL_STYLES } from "./story-format";
 
 export const field = "mt-1 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-brand";
 
-export function NewSeriesForm({ defaultLanguage = "uz" }: { defaultLanguage?: keyof typeof STORY_LANGUAGES }) {
+export function NewSeriesForm({ brandId = "", defaultLanguage = "uz" }: { brandId?: string; defaultLanguage?: keyof typeof STORY_LANGUAGES }) {
   const { state, pending, formProps } = usePreservedActionForm(createSeriesAction);
   const [requestKey, setRequestKey] = useState("");
   useEffect(() => { setRequestKey(crypto.randomUUID()); }, [state]);
@@ -16,6 +16,7 @@ export function NewSeriesForm({ defaultLanguage = "uz" }: { defaultLanguage?: ke
   const manual = mode === "manual";
   return <form {...formProps} className="grid gap-4 rounded-2xl border border-line bg-white p-6 shadow-panel sm:grid-cols-2">
     <input type="hidden" name="requestKey" value={requestKey} />
+    <input type="hidden" name="brandId" value={brandId} />
     <fieldset className="flex flex-wrap gap-x-6 gap-y-2 text-sm sm:col-span-2"><legend className="mb-2 font-medium">Who plans the series?</legend>
       <label className="flex items-center gap-2"><input type="radio" name="mode" value="ai" checked={!manual} onChange={() => setMode("ai")} />AI plans characters and episodes</label>
       <label className="flex items-center gap-2"><input type="radio" name="mode" value="manual" checked={manual} onChange={() => setMode("manual")} />I write it myself (no AI)</label>

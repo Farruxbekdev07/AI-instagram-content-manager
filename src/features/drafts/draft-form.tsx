@@ -9,7 +9,7 @@ import { SectionRegenerator } from "./section-regenerator";
 
 const fieldClass = "mt-1 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-brand";
 
-export function DraftForm({ draft, ideas, defaultText, initialType, generationRunId, sourceIdeaId }: { draft?: ContentDraft; ideas: Pick<ContentIdea, "id" | "title">[]; defaultText?: string; initialType?: string; generationRunId?: string; sourceIdeaId?: string }) {
+export function DraftForm({ draft, ideas, defaultText, initialType, generationRunId, sourceIdeaId, brandId = "" }: { draft?: ContentDraft; ideas: Pick<ContentIdea, "id" | "title">[]; defaultText?: string; initialType?: string; generationRunId?: string; sourceIdeaId?: string; brandId?: string }) {
   const router = useRouter();
   const { state, pending, formProps } = usePreservedActionForm(saveDraftAction);
   useEffect(() => { if (state.redirectTo) router.replace(state.redirectTo); }, [router, state.redirectTo]);
@@ -31,6 +31,7 @@ export function DraftForm({ draft, ideas, defaultText, initialType, generationRu
       {/* Locked while a section is written, because the new version replaces what is typed here. */}
       <fieldset disabled={regenerating} className="min-w-0 space-y-5 disabled:opacity-60">
       <input type="hidden" name="id" value={draft?.id ?? ""} />
+      <input type="hidden" name="brandId" value={brandId} />
       <input type="hidden" name="generationRunId" value={draft?.generationRunId ?? generationRunId ?? ""} />
       <label className="block text-sm font-medium">Title<input className={fieldClass} name="title" required maxLength={160} defaultValue={draft?.title ?? ""} placeholder="Draft title" /></label>
       {state.fieldErrors?.title?.[0] && <p className="text-xs text-red-600">{state.fieldErrors.title[0]}</p>}

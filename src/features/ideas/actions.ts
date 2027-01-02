@@ -6,6 +6,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { fieldErrorsFromZod, idleActionState, type FormActionState } from "@/features/forms/action-state";
 import { DrizzleContentRepository } from "@/server/content-repository";
+import { brandOf, BrandUnavailableError, linkBrand, requireBrand } from "@/server/brands";
 import { getDb } from "@/server/db/client";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 import { AiBusyError, AiDuplicateRequestError, AiQuotaError, AiRateLimitError, generateIdeas } from "@/server/ai/content-generator";
@@ -40,46 +41,53 @@ const ideaSchema = z.object({
   rationale: z.string().trim().max(800).optional().default(""),
   generationRunId: z.union([z.literal(""), z.string().uuid()]).optional(),
   status: z.enum(["proposed", "saved", "dismissed", "converted"]),
+  /** The brand the form was shown for. Only for a new idea: editing never moves one. */
+  brandId: z.union([z.literal(""), z.string().uuid()]).optional(),
 });
 
 export async function saveIdeaAction(_previous: FormActionState, formData: FormData): Promise<FormActionState> {
   const parsed = ideaSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) return { status: "error", message: "Review the highlighted fields.", fieldErrors: fieldErrorsFromZod(parsed.error) };
 
-  const { id = "", ...inputData } = parsed.data;
+  const { id = "", brandId, ...inputData } = parsed.data;
   const input = { ...inputData, generationRunId: inputData.generationRunId || null };
   const { workspace } = await resolveWorkspaceContext();
   try {
     if (!(await consumeRateLimit("ideaWrites", workspace.id))) return { status: "error", message: RATE_LIMITED_MESSAGE };
     const content = new DrizzleContentRepository(getDb());
-    const result = id ? await content.updateIdea(workspace.id, id, input) : await content.createIdea(workspace.id, input);
+    const result = id ? await content.updateIdea(workspace.id, id, input) : await content.createIdea(workspace.id, input, (await requireBrand(workspace.id, brandId))?.id);
     if (!result) return { status: "error", message: "Idea not found in this workspace." };
     revalidatePath("/ideas");
     revalidatePath("/dashboard");
     return { ...idleActionState, status: "success", message: id ? "Idea updated." : "Idea saved." };
   } catch (error) {
+    if (error instanceof BrandUnavailableError) return { status: "error", message: error.message };
     logger.error("idea_save_failed", error, { workspaceId: workspace.id });
     return { status: "error", message: schemaOutdated(error) ? OUTDATED_DATABASE : "We couldn't save this idea. Try again." };
   }
 }
 
-const generationSchema = z.object({ topic: z.string().trim().max(300), language: z.enum(["en", "ru", "uz"]), count: z.coerce.number().int().min(1).max(8), requestKey: z.string().uuid() });
+const generationSchema = z.object({ topic: z.string().trim().max(300), language: z.enum(["en", "ru", "uz"]), count: z.coerce.number().int().min(1).max(8), requestKey: z.string().uuid(), brandId: z.union([z.literal(""), z.string().uuid()]).optional() });
 
 export async function generateIdeasAction(_previous: FormActionState, formData: FormData): Promise<FormActionState> {
   const parsed = generationSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) return { status: "error", message: "Choose valid generation settings." };
   const { workspace } = await resolveWorkspaceContext();
   const correlationId = randomUUID();
+  const { brandId, ...settings } = parsed.data;
   try {
+    const brand = await requireBrand(workspace.id, brandId);
     const [profile] = await getDb().select().from(creatorProfiles).where(eq(creatorProfiles.workspaceId, workspace.id)).limit(1);
     const result = await generateIdeas({
       workspaceId: workspace.id,
       profile: profile ?? { niche: "", targetAudience: { description: "", painPoints: [] }, goals: [], language: "English", tone: "Friendly", preferredFormats: [] },
-      ...parsed.data,
+      brand,
+      ...settings,
       correlationId,
     });
     return { status: "success", message: `Generated ${result.ideas.length} ideas. Save the ones you want to keep.`, data: { runId: result.runId, ideas: result.ideas } };
   } catch (error) {
+    if (error instanceof BrandUnavailableError) return { status: "error", message: error.message };
     if (error instanceof AiQuotaError) return { status: "error", message: "Your workspace reached its daily AI limit. Try again later." };
     if (error instanceof PlanLimitError) return { status: "error", message: error.message };
     if (error instanceof AiRateLimitError) return { status: "error", message: "Too many attempts. Wait a few minutes and try again." };
@@ -128,6 +136,9 @@ export async function saveGeneratedIdeaAction(formData: FormData): Promise<FormA
       ))
       .limit(1);
     if (!run) return notSaved;
+    // From the stored generation, so the idea goes where it was made for, whatever is selected by now.
+    const brand = await brandOf(workspace.id, "runId", run.id);
+    if (brand?.archivedAt) throw new BrandUnavailableError();
     await db.transaction(async (tx) => {
       // Serialises double submits so one generated idea is stored once.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`idea:${generationRunId}`}, 0))`);
@@ -138,12 +149,14 @@ export async function saveGeneratedIdeaAction(formData: FormData): Promise<FormA
       )).limit(1);
       if (existing) return;
       const [profile] = await tx.select({ id: creatorProfiles.id }).from(creatorProfiles).where(eq(creatorProfiles.workspaceId, workspace.id)).limit(1);
-      await tx.insert(contentIdeas).values({ workspaceId: workspace.id, creatorProfileId: profile?.id ?? null, generationRunId, ...idea });
+      const [saved] = await tx.insert(contentIdeas).values({ workspaceId: workspace.id, creatorProfileId: profile?.id ?? null, generationRunId, ...idea }).returning({ id: contentIdeas.id });
+      await linkBrand(tx, workspace.id, brand?.id, "ideaId", saved.id);
     });
     revalidatePath("/ideas");
     revalidatePath("/dashboard");
     return { status: "success", message: "Saved." };
   } catch (error) {
+    if (error instanceof BrandUnavailableError) return { status: "error", message: error.message };
     logger.error("generated_idea_save_failed", error, { workspaceId: workspace.id });
     return { status: "error", message: schemaOutdated(error) ? OUTDATED_DATABASE : "We couldn't save this idea. Try again." };
   }

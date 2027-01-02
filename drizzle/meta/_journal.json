@@ -85,6 +85,13 @@
       "when": 1798876010727,
       "tag": "0011_payme",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798907022133,
+      "tag": "0012_brands_and_onboarding",
+      "breakpoints": true
     }
   ]
 }

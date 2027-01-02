@@ -7,6 +7,7 @@ import { z } from "zod";
 import { fieldErrorsFromZod, idleActionState, type FormActionState } from "@/features/forms/action-state";
 import { MAX_DRAFT_LENGTH, readSections, replaceSection, SECTION_IDS, SECTION_NAMES, type SectionId } from "./sections";
 import { DrizzleContentRepository } from "@/server/content-repository";
+import { brandOf, BrandUnavailableError, ideaFitsBrand, requireBrand } from "@/server/brands";
 import { getDb } from "@/server/db/client";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 import { creatorProfiles, contentIdeas } from "@/server/db/schema";
@@ -26,31 +27,43 @@ const draftSchema = z.object({
   sourceIdeaId: z.union([z.literal(""), z.string().uuid()]).optional(),
   generationRunId: z.union([z.literal(""), z.string().uuid()]).optional(),
   status: z.enum(["draft", "ready", "archived"]),
+  /** The brand the form was shown for. Only for a new draft: editing never moves one. */
+  brandId: z.union([z.literal(""), z.string().uuid()]).optional(),
 });
 
 export async function saveDraftAction(_previous: FormActionState, formData: FormData): Promise<FormActionState> {
   const parsed = draftSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) return { status: "error", message: "Review the highlighted fields.", fieldErrors: fieldErrorsFromZod(parsed.error) };
 
-  const { id = "", text, sourceIdeaId = "", generationRunId = "", ...rest } = parsed.data;
+  const { id = "", text, sourceIdeaId = "", generationRunId = "", brandId, ...rest } = parsed.data;
   const input = { ...rest, body: { text }, sourceIdeaId: sourceIdeaId || null, generationRunId: generationRunId || null };
   const { workspace } = await resolveWorkspaceContext();
 
   try {
     if (!(await consumeRateLimit("draftWrites", workspace.id))) return { status: "error", message: RATE_LIMITED_MESSAGE };
     const content = new DrizzleContentRepository(getDb());
+    // A generated text goes where it was made for, whatever is selected by now.
+    const brand = id ? await brandOf(workspace.id, "draftId", id)
+      : generationRunId ? await brandOf(workspace.id, "runId", generationRunId)
+        : await requireBrand(workspace.id, brandId);
+    if (!id && brand?.archivedAt) throw new BrandUnavailableError();
+    if (sourceIdeaId && !(await ideaFitsBrand(workspace.id, sourceIdeaId, brand?.id ?? null))) return { status: "error", message: OTHER_BRAND };
     const draft = id
       ? await content.updateDraft(workspace.id, id, input, "Edited draft")
-      : await content.createDraft(workspace.id, input, "Created draft");
+      : await content.createDraft(workspace.id, input, "Created draft", brand?.id);
     if (!draft) return { status: "error", message: "Draft or source idea not found in this workspace." };
     revalidatePath("/drafts");
     revalidatePath(`/drafts/${draft.id}`);
     revalidatePath("/dashboard");
     return { ...idleActionState, status: "success", message: "Draft saved.", redirectTo: `/drafts/${draft.id}` };
-  } catch {
+  } catch (error) {
+    if (error instanceof BrandUnavailableError) return { status: "error", message: error.message };
     return { status: "error", message: "We couldn't save this draft. Try again." };
   }
 }
+
+/** Nothing about the other brand is said, not even its name. */
+const OTHER_BRAND = "That idea belongs to another brand. Choose an idea of this brand, or none.";
 
 const EMPTY_PROFILE = { niche: "", targetAudience: { description: "", painPoints: [] }, goals: [], language: "English", tone: "Friendly", preferredFormats: [], constraints: [] };
 /** The longest answer accepted for a section, with its heading. */
@@ -59,10 +72,12 @@ const SECTION_ROOM: Record<SectionId, number> = { hook: 520, body: 12_020, callT
 const contentGenerationSchema = z.object({
   topic: z.string().trim().min(2).max(500), format: z.enum(["caption", "carousel", "reel_script", "story"]),
   language: z.enum(["en", "ru", "uz"]), sourceIdeaId: z.union([z.literal(""), z.string().uuid()]), requestKey: z.string().uuid(),
+  brandId: z.union([z.literal(""), z.string().uuid()]).optional(),
 });
 
 /** What the customer is told when a generation fails. Logs what support needs to find it. */
 async function generationFailure(error: unknown, correlationId: string, workspaceId: string): Promise<FormActionState> {
+  if (error instanceof BrandUnavailableError) return { status: "error", message: error.message };
   if (error instanceof AiQuotaError) return { status: "error", message: "Your workspace reached its daily AI limit. Try again later." };
   if (error instanceof PlanLimitError) return { status: "error", message: error.message };
   if (error instanceof AiRateLimitError) return { status: "error", message: "Too many attempts. Wait a few minutes and try again." };
@@ -87,16 +102,19 @@ export async function generateContentAction(_previous: FormActionState, formData
   const correlationId = randomUUID();
   try {
     const db = getDb();
+    const brand = await requireBrand(workspace.id, parsed.data.brandId);
     const [profile] = await db.select().from(creatorProfiles).where(eq(creatorProfiles.workspaceId, workspace.id)).limit(1);
     let sourceIdea;
     if (parsed.data.sourceIdeaId) {
       const [idea] = await db.select().from(contentIdeas).where(and(eq(contentIdeas.workspaceId, workspace.id), eq(contentIdeas.id, parsed.data.sourceIdeaId))).limit(1);
       if (!idea) return { status: "error", message: "That idea is not available in this workspace." };
+      if (!(await ideaFitsBrand(workspace.id, idea.id, brand?.id ?? null))) return { status: "error", message: OTHER_BRAND };
       sourceIdea = idea;
     }
     const result = await generateContent({
       workspaceId: workspace.id,
       profile: profile ?? EMPTY_PROFILE,
+      brand,
       format: parsed.data.format as ContentFormat,
       topic: parsed.data.topic,
       language: parsed.data.language,
@@ -134,9 +152,10 @@ export async function regenerateDraftSectionAction(_previous: FormActionState, f
     const sections = readSections(text);
     // Known before anything is charged: the editor could not save a longer text.
     if (text.length - sections[section].length + SECTION_ROOM[section] > MAX_DRAFT_LENGTH) return failed("This draft is too long to rewrite this section. Shorten the draft first.");
+    const brand = await brandOf(workspace.id, "draftId", draft.id);
     const [profile, sourceIdea] = [await content.getProfile(workspace.id), draft.sourceIdeaId ? await content.getIdea(workspace.id, draft.sourceIdeaId) : null];
     await generateContentSection({
-      workspaceId: workspace.id, profile: profile ?? EMPTY_PROFILE, format: draft.draftType, title: draft.title, sections, section, language, sourceIdea, correlationId, requestKey,
+      workspaceId: workspace.id, profile: profile ?? EMPTY_PROFILE, brand, format: draft.draftType, title: draft.title, sections, section, language, sourceIdea, correlationId, requestKey,
       deliver: async (value) => {
         if (!(await content.editDraftText(workspace.id, draftId, (current) => replaceSection(current, section, value), `AI rewrote: ${SECTION_NAMES[section]}`))) throw new DraftGoneError();
       },

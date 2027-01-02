@@ -25,6 +25,7 @@ Without a database or FFmpeg the tests that need them are skipped, not failed: r
 |---|---|---|
 | Profile, ideas, drafts, series, storyboard, export | PostgreSQL | Sign-in, Gemini |
 | Regenerating one section of a draft | PostgreSQL, the panel in a simulated browser | Sign-in, Gemini |
+| Onboarding, brands, switching, isolation, AI context | PostgreSQL, with and without migration `0012`; the brand menu in a simulated browser | Sign-in, Gemini |
 | Content quality scores | The rules, PostgreSQL | Sign-in, Gemini |
 | Workspace isolation, limits, budgets, cost ledger | PostgreSQL | Providers |
 | Plans, credits, orders, refunds, administration | PostgreSQL | Sign-in, Gemini, job provider, payment provider |
@@ -56,6 +57,19 @@ Staging runs `74cb434` (2027-01-02), and every push is deployed there automatica
 10. Not checked live either: direct video upload, and ideas and drafts.
 11. Draft sections: open a saved draft and look at the "Regenerate one section with AI" panel on a phone and a computer (free). **Paid:** regenerate one section, then restore the earlier version.
 12. Content quality (free, except a new AI draft): see [Checking content quality](#checking-content-quality).
+
+## Checking onboarding and brands on staging
+Apply migration `0012` first; until then the brand menu is not shown and nothing else changes. No step here needs an AI request unless it says so.
+
+1. **Existing account:** sign in. The dashboard opens, not the onboarding. The side menu has a brand menu with "No brand", and older ideas, drafts and series are still listed.
+2. **Brand:** open "Brands and clients", choose Uzbek, add a brand with a wrong Instagram name (`a b`): the field is marked and the rest is kept. Correct it and save. The brand is now selected.
+3. **Content:** write an idea, a blank draft and a series "I write it myself". Each page shows the brand.
+4. **Switching:** add a second brand. The lists are empty. Switch back: the three items return. Choose "No brand": only older content. Switching while a draft is open leads to the list of drafts.
+5. **Two tabs:** open "New draft" for the first brand, select the second one in another tab, then save in the first tab. The draft belongs to the first brand.
+6. **Archive** the second brand: it leaves the menu and appears under "Archived". Restore it.
+7. **New account** (another email address): the welcome screen opens in the language of the browser. Answer up to the niche, close the tab and sign in again: it continues at the audience. Finish: the dashboard opens, and `/onboarding` leads back to it. An SMM specialist or agency is invited to add a client.
+8. **Phone width:** repeat 2 and 7.
+9. **AI, needs a working Gemini and the owner's approval for each request:** generate ideas with a brand selected. The history shows the brand's name.
 
 ## Checking content quality
 The scores come from fixed rules, so opening a page never calls an AI. No migration is needed. Expected scores are for version 2 of the rules ("fix: calibrate the content quality rules"); `74cb434` still has version 1, which gives some good Uzbek posts a low score.

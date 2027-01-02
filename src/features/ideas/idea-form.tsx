@@ -7,7 +7,7 @@ import { saveIdeaAction } from "./actions";
 
 const inputClass = "mt-1 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-brand";
 
-export function IdeaForm({ idea, compact = false }: { idea?: ContentIdea; compact?: boolean }) {
+export function IdeaForm({ idea, compact = false, brandId = "" }: { idea?: ContentIdea; compact?: boolean; brandId?: string }) {
   const { state, pending, formProps } = usePreservedActionForm(saveIdeaAction);
   const formRef = useRef<HTMLFormElement>(null);
   const isNew = !idea;
@@ -19,6 +19,7 @@ export function IdeaForm({ idea, compact = false }: { idea?: ContentIdea; compac
   return (
     <form ref={formRef} key={idea ? String(idea.updatedAt) : "new"} {...formProps} className="space-y-4">
       <input type="hidden" name="id" value={idea?.id ?? ""} />
+      <input type="hidden" name="brandId" value={brandId} />
       <label className="block text-sm font-medium">Title<input className={inputClass} name="title" required maxLength={140} defaultValue={idea?.title ?? ""} placeholder="A useful content idea" /></label>
       {state.fieldErrors?.title?.[0] && <p className="text-xs text-red-600">{state.fieldErrors.title[0]}</p>}
       <div className={compact ? "grid gap-4 sm:grid-cols-2" : "space-y-4"}>

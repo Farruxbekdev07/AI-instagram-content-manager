@@ -16,6 +16,8 @@ const planSchema = z.object({
   text: amount, voice: amount, video: amount,
   videoStorageGb: z.number().positive().max(10_000),
   sceneStorageGb: z.number().positive().max(10_000),
+  /** Active brands. No built-in plan sets it, which means no limit. */
+  brands: amount.optional(),
 }).strict();
 const costsSchema = z.object({ text: amount, voice: amount, videoSecond: amount }).strict();
 export type Plan = z.infer<typeof planSchema> & { id: PlanId };

@@ -14,7 +14,7 @@
 | Export | Download the file | Available |
 | Publish | Optional module, see below | Publish Now for Reels, never used with a real account |
 
-The interface is English only.
+The interface is in English. The onboarding, the brand pages and the brand menu are also in Uzbek and Russian.
 
 ## Publishing requirements
 Every completed video offers **Publish to Instagram**, **Download** and **Edit**.

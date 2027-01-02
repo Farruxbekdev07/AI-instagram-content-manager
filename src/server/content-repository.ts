@@ -1,5 +1,6 @@
 import { and, count, desc, eq, max } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { brandOf, inScope, linkBrand, type BrandScope } from "./brands";
 import * as schema from "./db/schema";
 import {
   contentDrafts,
@@ -10,7 +11,7 @@ import {
 import type { DraftInput, IdeaInput, WorkspaceContentRepository, CreatorProfileInput } from "./content-service";
 
 type Database = PostgresJsDatabase<typeof schema>;
-type ListOptions = { limit?: number; offset?: number };
+type ListOptions = { limit?: number; offset?: number; scope?: BrandScope };
 
 /** Upper bound for any list that is not paged. */
 export const MAX_LIST = 100;
@@ -33,23 +34,23 @@ export class DrizzleContentRepository implements WorkspaceContentRepository {
     return profile;
   }
 
-  listIdeas(workspaceId: string, { limit = MAX_LIST, offset = 0 }: ListOptions = {}) {
-    return this.db.select().from(contentIdeas).where(eq(contentIdeas.workspaceId, workspaceId)).orderBy(desc(contentIdeas.updatedAt), desc(contentIdeas.id)).limit(limit).offset(offset);
+  listIdeas(workspaceId: string, { limit = MAX_LIST, offset = 0, scope }: ListOptions = {}) {
+    return this.db.select().from(contentIdeas).where(and(eq(contentIdeas.workspaceId, workspaceId), inScope(scope, "ideaId", contentIdeas.workspaceId, contentIdeas.id))).orderBy(desc(contentIdeas.updatedAt), desc(contentIdeas.id)).limit(limit).offset(offset);
   }
 
   /** Titles for the "related idea" select. A draft's current idea is always included, or saving would unlink it. */
-  async listIdeaOptions(workspaceId: string, includeId?: string | null) {
+  async listIdeaOptions(workspaceId: string, includeId?: string | null, scope?: BrandScope) {
     const columns = { id: contentIdeas.id, title: contentIdeas.title };
-    const options = await this.db.select(columns).from(contentIdeas).where(eq(contentIdeas.workspaceId, workspaceId)).orderBy(desc(contentIdeas.updatedAt)).limit(MAX_LIST);
+    const options = await this.db.select(columns).from(contentIdeas).where(and(eq(contentIdeas.workspaceId, workspaceId), inScope(scope, "ideaId", contentIdeas.workspaceId, contentIdeas.id))).orderBy(desc(contentIdeas.updatedAt)).limit(MAX_LIST);
     if (includeId && !options.some((option) => option.id === includeId)) {
       options.push(...(await this.db.select(columns).from(contentIdeas).where(and(eq(contentIdeas.workspaceId, workspaceId), eq(contentIdeas.id, includeId))).limit(1)));
     }
     return options;
   }
 
-  async countContent(workspaceId: string) {
-    const ideas = await this.db.select({ status: contentIdeas.status, total: count() }).from(contentIdeas).where(eq(contentIdeas.workspaceId, workspaceId)).groupBy(contentIdeas.status);
-    const [drafts] = await this.db.select({ total: count() }).from(contentDrafts).where(eq(contentDrafts.workspaceId, workspaceId));
+  async countContent(workspaceId: string, scope?: BrandScope) {
+    const ideas = await this.db.select({ status: contentIdeas.status, total: count() }).from(contentIdeas).where(and(eq(contentIdeas.workspaceId, workspaceId), inScope(scope, "ideaId", contentIdeas.workspaceId, contentIdeas.id))).groupBy(contentIdeas.status);
+    const [drafts] = await this.db.select({ total: count() }).from(contentDrafts).where(and(eq(contentDrafts.workspaceId, workspaceId), inScope(scope, "draftId", contentDrafts.workspaceId, contentDrafts.id)));
     return { ideas: ideas.reduce((sum, row) => sum + row.total, 0), savedIdeas: ideas.find((row) => row.status === "saved")?.total ?? 0, drafts: drafts.total };
   }
 
@@ -62,13 +63,16 @@ export class DrizzleContentRepository implements WorkspaceContentRepository {
     return idea ?? null;
   }
 
-  async createIdea(workspaceId: string, input: IdeaInput) {
+  async createIdea(workspaceId: string, input: IdeaInput, brandId?: string | null) {
     const profile = await this.getProfile(workspaceId);
-    const [idea] = await this.db
-      .insert(contentIdeas)
-      .values({ workspaceId, creatorProfileId: profile?.id ?? null, ...input, angle: input.angle ?? "", outline: input.outline ?? [], callToAction: input.callToAction ?? "", rationale: input.rationale ?? "" })
-      .returning();
-    return idea;
+    return this.db.transaction(async (tx) => {
+      const [idea] = await tx
+        .insert(contentIdeas)
+        .values({ workspaceId, creatorProfileId: profile?.id ?? null, ...input, angle: input.angle ?? "", outline: input.outline ?? [], callToAction: input.callToAction ?? "", rationale: input.rationale ?? "" })
+        .returning();
+      await linkBrand(tx, workspaceId, brandId, "ideaId", idea.id);
+      return idea;
+    });
   }
 
   async updateIdea(workspaceId: string, ideaId: string, input: IdeaInput) {
@@ -94,8 +98,8 @@ export class DrizzleContentRepository implements WorkspaceContentRepository {
     });
   }
 
-  listDrafts(workspaceId: string, { limit = MAX_LIST, offset = 0 }: ListOptions = {}) {
-    return this.db.select().from(contentDrafts).where(eq(contentDrafts.workspaceId, workspaceId)).orderBy(desc(contentDrafts.updatedAt), desc(contentDrafts.id)).limit(limit).offset(offset);
+  listDrafts(workspaceId: string, { limit = MAX_LIST, offset = 0, scope }: ListOptions = {}) {
+    return this.db.select().from(contentDrafts).where(and(eq(contentDrafts.workspaceId, workspaceId), inScope(scope, "draftId", contentDrafts.workspaceId, contentDrafts.id))).orderBy(desc(contentDrafts.updatedAt), desc(contentDrafts.id)).limit(limit).offset(offset);
   }
 
   async getDraft(workspaceId: string, draftId: string) {
@@ -116,7 +120,7 @@ export class DrizzleContentRepository implements WorkspaceContentRepository {
       .limit(MAX_REVISIONS);
   }
 
-  async createDraft(workspaceId: string, input: DraftInput, changeDescription: string) {
+  async createDraft(workspaceId: string, input: DraftInput, changeDescription: string, brandId?: string | null) {
     return this.db.transaction(async (tx) => {
       const [profile] = await tx.select().from(creatorProfiles).where(eq(creatorProfiles.workspaceId, workspaceId)).limit(1);
       if (!profile) return null;
@@ -133,6 +137,7 @@ export class DrizzleContentRepository implements WorkspaceContentRepository {
         .insert(contentDrafts)
         .values({ workspaceId, creatorProfileId: profile.id, ...input })
         .returning();
+      await linkBrand(tx, workspaceId, brandId, "draftId", draft.id);
       await tx.insert(draftRevisions).values({
         workspaceId,
         draftId: draft.id,
@@ -202,6 +207,8 @@ export class DrizzleContentRepository implements WorkspaceContentRepository {
   }
 
   async duplicateDraft(workspaceId: string, draftId: string) {
+    // Before the transaction, which a missing table would end.
+    const brand = await brandOf(workspaceId, "draftId", draftId);
     return this.db.transaction(async (tx) => {
       const [original] = await tx
         .select()
@@ -222,6 +229,7 @@ export class DrizzleContentRepository implements WorkspaceContentRepository {
           status: "draft",
         })
         .returning();
+      await linkBrand(tx, workspaceId, brand?.id, "draftId", copy.id);
       await tx.insert(draftRevisions).values({
         workspaceId,
         draftId: copy.id,

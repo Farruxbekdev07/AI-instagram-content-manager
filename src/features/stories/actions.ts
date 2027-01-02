@@ -10,6 +10,7 @@ import { MAX_CHARACTERS, MAX_SCENES } from "@/server/ai/prompts/schemas";
 import { AiProviderError } from "@/server/ai/core/errors";
 import { AiBudgetError } from "@/server/ai/spending";
 import { PlanLimitError } from "@/server/billing/config";
+import { brandOf, BrandUnavailableError, requireBrand } from "@/server/brands";
 import { isMissingTable } from "@/server/db/errors";
 import { logger } from "@/server/logger";
 import { episodeBrief } from "@/server/quality";
@@ -28,6 +29,7 @@ const NOT_READY = "Story studio is not ready on this server yet (database update
 
 /** Never includes provider responses; `AiProviderError` messages are written by the adapter. */
 function generationFailure(failure: unknown, correlationId: string, workspaceId: string): FormActionState {
+  if (failure instanceof BrandUnavailableError) return error(failure.message);
   if (failure instanceof AiQuotaError) return error("Your workspace reached its daily AI limit. Try again later.");
   if (failure instanceof PlanLimitError) return error(failure.message);
   if (failure instanceof AiRateLimitError) return error("Too many attempts. Wait a few minutes and try again.");
@@ -53,6 +55,7 @@ const newSeriesSchema = z.object({
   requestKey: uuid,
   mode: z.enum(["ai", "manual"]).default("ai"),
   title: z.string().trim().max(140).default(""),
+  brandId: z.union([z.literal(""), uuid]).optional(),
 });
 
 const EPISODE_TITLES: Record<keyof typeof STORY_LANGUAGES, (number: number) => string> = { uz: (number) => `${number}-qism`, ru: (number) => `Эпизод ${number}`, en: (number) => `Episode ${number}` };
@@ -60,7 +63,7 @@ const EPISODE_TITLES: Record<keyof typeof STORY_LANGUAGES, (number: number) => s
 export async function createSeriesAction(_previous: FormActionState, formData: FormData): Promise<FormActionState> {
   const parsed = newSeriesSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) return error(parsed.error.issues[0]?.message ?? "Check the form.");
-  const { rights, mode, title, ...input } = parsed.data;
+  const { rights, mode, title, brandId, ...input } = parsed.data;
   if (input.sourceType === "literary" && !rights) return error("Confirm that the work is in the public domain or that you have permission to adapt it.");
   if (mode === "manual" && title.length < 2) return error("Give the series a title.");
   const { workspace } = await resolveWorkspaceContext();
@@ -70,10 +73,11 @@ export async function createSeriesAction(_previous: FormActionState, formData: F
     // Also proves the table exists, before anything is paid for.
     if ((await countSeries(workspace.id)) >= MAX_SERIES_PER_WORKSPACE) return error("Your workspace has too many series. Delete one you no longer need.");
     if (mode === "manual" && !(await consumeRateLimit("storyWrites", workspace.id))) return error(RATE_LIMITED_MESSAGE);
+    const brand = await requireBrand(workspace.id, brandId);
     // Written by hand: no AI request, so it works while the provider does not.
     const story = mode === "manual"
       ? { title, logline: "", characters: [], episodes: Array.from({ length: input.episodeCount }, (_, index) => ({ title: EPISODE_TITLES[input.language](index + 1), summary: "" })) }
-      : await generateStorySeries({ ...input, visualStyle: VISUAL_STYLES[input.visualStyle].label, workspaceId: workspace.id, correlationId });
+      : await generateStorySeries({ ...input, brand, visualStyle: VISUAL_STYLES[input.visualStyle].label, workspaceId: workspace.id, correlationId });
     seriesId = await createSeries(workspace.id, {
       title: story.title,
       logline: story.logline,
@@ -82,7 +86,7 @@ export async function createSeriesAction(_previous: FormActionState, formData: F
       language: input.language,
       visualStyle: input.visualStyle,
       characters: story.characters.map((character, index) => ({ id: `c${index + 1}`, ...character })),
-    }, story.episodes);
+    }, story.episodes, brand?.id);
   } catch (failure) {
     return generationFailure(failure, correlationId, workspace.id);
   }
@@ -102,6 +106,7 @@ export async function generateEpisodeAction(_previous: FormActionState, formData
     const episodes = await listEpisodes(workspace.id, series.id);
     const story = await generateStoryEpisode({
       workspaceId: workspace.id,
+      brand: await brandOf(workspace.id, "seriesId", series.id),
       language: series.language as keyof typeof STORY_LANGUAGES,
       requestKey: parsed.data.requestKey,
       correlationId,

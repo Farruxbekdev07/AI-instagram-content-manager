@@ -8,7 +8,7 @@ import type { GeneratedIdea } from "@/server/ai/content-generator";
 
 const field = "mt-1 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-brand";
 
-export function IdeaGenerator() {
+export function IdeaGenerator({ brandId = "", defaultLanguage = "uz" }: { brandId?: string; defaultLanguage?: "uz" | "ru" | "en" }) {
   const { state, pending, formProps } = usePreservedActionForm(generateIdeasAction, { retainData: true });
   const [requestKey, setRequestKey] = useState("");
   useEffect(() => { setRequestKey(crypto.randomUUID()); }, [state]);
@@ -16,11 +16,12 @@ export function IdeaGenerator() {
   const ideas = Array.isArray(state.data?.ideas) ? state.data.ideas as GeneratedIdea[] : [];
   return <section className="mb-8 rounded-2xl border border-line bg-white p-6 shadow-panel">
     <h2 className="font-semibold">Generate ideas with AI</h2>
-    <p className="mt-1 text-sm text-muted">Leave the topic empty for suggestions from your creator profile, or type your own topic. Uzbek, Russian and English.</p>
+    <p className="mt-1 text-sm text-muted">Leave the topic empty for suggestions from {brandId ? "the selected brand" : "your creator profile"}, or type your own topic. Uzbek, Russian and English.</p>
     <form {...formProps} className="mt-5 grid gap-4 sm:grid-cols-4">
       <input type="hidden" name="requestKey" value={requestKey} />
+      <input type="hidden" name="brandId" value={brandId} />
       <label className="text-sm font-medium sm:col-span-2">Topic or seed (optional)<input className={field} name="topic" maxLength={300} placeholder="For example, affordable meal prep" /></label>
-      <label className="text-sm font-medium">Language<select className={field} name="language" defaultValue="uz"><option value="uz">Uzbek</option><option value="ru">Russian</option><option value="en">English</option></select></label>
+      <label className="text-sm font-medium">Language<select className={field} name="language" defaultValue={defaultLanguage}><option value="uz">Uzbek</option><option value="ru">Russian</option><option value="en">English</option></select></label>
       <label className="text-sm font-medium">Ideas<select className={field} name="count" defaultValue="4">{[3, 4, 5, 6, 8].map((count) => <option key={count} value={count}>{count}</option>)}</select></label>
       <div className="sm:col-span-4"><button disabled={pending || !requestKey} className="rounded-xl bg-ink px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60">{pending ? "Generating…" : "Generate ideas"}</button></div>
     </form>

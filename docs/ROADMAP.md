@@ -19,6 +19,13 @@ Priorities for the AI Instagram Video Studio MVP, in order.
 - [x] Generated voice-over from a scene's narration (tested against mocks)
 - [x] Background music in the Reel: own file, three volumes, quieter under voices (tested locally with FFmpeg)
 
+## M1b — Onboarding, brands and clients
+- [x] Onboarding in Uzbek, Russian and English; progress is saved; existing customers never see it
+- [x] Brands and clients: create, edit, view, archive, switch; ideas, drafts, series and AI generations belong to a brand
+- [x] AI writes for the brand of the content (tested against a mocked Gemini)
+- [ ] Apply migration `0012` and check the whole flow on staging
+- [ ] Move older content to a brand; brands for videos; the rest of the interface in Uzbek and Russian (only if customers ask)
+
 ## M2 — Video generation
 - [x] First real provider behind the job foundation, output copied to private storage (fal.ai; tested against mocks)
 - [ ] Verify one real fal.ai generation in staging, including cancellation and the billed amount

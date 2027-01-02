@@ -67,6 +67,24 @@ A scene with a picture is animated through the image endpoint (`FAL_VIDEO_IMAGE_
 
 Scene files no scene uses are deleted two days after their last change by the cleanup cron (the music of an episode's latest Reel is kept), as are abandoned uploads and files of deleted series.
 
+## Onboarding and brands
+**Onboarding** (`src/app/onboarding`, `features/onboarding`). The layout of the app sends a workspace there until `workspace_settings.onboarding_completed_at` is set. Seven steps: welcome, user type, language, niche, then audience, tone and goals, which can be skipped. The answers go into the creator profile, not into new fields; only the user type is new. `saveOnboardingStep` stores each step and the furthest one reached, and refuses to jump over or finish without the required ones. Nobody who already uses the app sees it: the migration marks existing workspaces, and a workspace with a niche but no settings row counts as finished.
+
+**Brands** (`src/server/brands.ts`, `features/brands`). A workspace has any number of brands, and one or none is selected (stored on the server). Rules:
+- Every query names the workspace of the signed-in user, and composite foreign keys repeat that in the database. An ID from elsewhere finds nothing.
+- Forms carry the brand they were opened for, and the server checks it again (`requireBrand`). So switching in another tab cannot file content under the wrong brand. AI output is filed by its stored generation, not by what the browser says.
+- Existing content is edited with its own brand, whichever is selected, and never moves. Its page shows whose it is. Copies stay with the brand.
+- An idea of one brand cannot be used for another brand's content. Ideas without a brand can be used for any.
+- Lists and the dashboard show the selected brand's content. "No brand" shows content without one, which includes everything made earlier. Videos and the generation history are for the whole workspace; the history names the brand.
+- An archived brand keeps its content, cannot be selected and gets no new content.
+- No plan limits brands unless `BILLING_CONFIG` sets `brands` for it ([BILLING.md](BILLING.md)).
+
+**Why a link table.** A `brand_id` column in four tables would be simpler to query. But every push reaches staging before its migration, and Drizzle names every column it knows, so ideas, drafts and stories would have failed there until the migration was applied. The link table leaves those tables untouched.
+
+**AI.** With a brand, its fields take the place of the creator profile in the prompt data, one sentence asks for its voice, and the run records `+brand-v1` after the prompt version. Without a brand the prompts are word for word as before.
+
+**Texts** of these screens are in `features/i18n/messages.ts`; the types make a missing translation a compile error.
+
 ## Video trimming
 `src/server/video-edit.ts` makes a trimmed copy; the original never changes. The new `video_assets` row, with status `processing`, is itself the job: `metadata.edit` names the source and the range, and the size reserved counts against the quota. The Trigger.dev task `video-edit` encodes it again with FFmpeg (`src/server/reels/trim.ts`): an exact cut, H.264 and AAC, 30 fps, at most 1920 pixels a side and 180 seconds, without an edit list. One at a time per workspace; deleting the row cancels it. HDR recordings are not converted specially, so their colors can look paler.
 

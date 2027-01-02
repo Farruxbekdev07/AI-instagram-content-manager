@@ -11,7 +11,10 @@ import { listEpisodeMedia } from "@/server/story-media";
 import { QualityPanel } from "@/features/quality/quality-panel";
 import { episodeQuality } from "@/server/quality";
 import { getEpisode, listEpisodes } from "@/server/story-repository";
+import { BrandBadge } from "@/features/brands/brand-badge";
+import { brandOf } from "@/server/brands";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
+import { getUiLanguage } from "@/server/workspace-settings";
 
 export const maxDuration = 120;
 
@@ -40,7 +43,7 @@ export default async function EpisodePage({ params }: { params: Promise<{ series
   return <div className="mx-auto max-w-3xl p-5 pt-20 md:p-10 md:pt-10">
     <Link href={`/stories/${series.id}`} className="text-sm text-brand">← {series.title}</Link>
     <header className="mb-6 mt-5 flex flex-wrap items-start justify-between gap-4">
-      <div><h1 className="text-3xl font-semibold tracking-tight">Episode {episode.number}</h1><p className="mt-2 text-sm text-muted">Create a picture or clip from each prompt, attach it to its scene, add a recorded or generated voice-over, then join everything into one Reel.</p></div>
+      <div><h1 className="text-3xl font-semibold tracking-tight">Episode {episode.number}</h1><p className="mt-2 text-sm text-muted">Create a picture or clip from each prompt, attach it to its scene, add a recorded or generated voice-over, then join everything into one Reel.</p><BrandBadge brand={await brandOf(workspace.id, "seriesId", series.id)} language={await getUiLanguage(workspace.id)} /></div>
       <GenerateEpisodeButton episodeId={episode.id} regenerate={episode.scenes.length > 0} />
     </header>
     {quality && <QualityPanel report={quality} basis="The saved version of this episode." className="mb-6" />}

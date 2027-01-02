@@ -16,6 +16,8 @@ vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/server/workspace-context", () => ({ resolveWorkspaceContext: mocks.resolveWorkspaceContext }));
 vi.mock("@/server/db/client", () => ({ getDb: mocks.getDb }));
+// The brand of a generation has its own tests, with a real database.
+vi.mock("@/server/brands", async (original) => ({ ...(await original<typeof import("@/server/brands")>()), brandOf: async () => null }));
 vi.mock("@/server/content-repository", () => ({
   DrizzleContentRepository: class {
     restoreDraftRevision(...args: unknown[]) { return mocks.restoreDraftRevision(...args); }
@@ -56,7 +58,6 @@ describe("workspace-protected server actions", () => {
     vi.clearAllMocks();
     mocks.resolveWorkspaceContext.mockResolvedValue({ workspace: { id: workspaceId } });
     mocks.runRows = [{ id: runId }];
-    mocks.inserted.mockResolvedValue([]);
     const db = {
       select: () => ({
         from: () => ({
@@ -72,7 +73,7 @@ describe("workspace-protected server actions", () => {
       transaction: async (operation: (tx: unknown) => unknown) => operation({
         execute: async () => undefined,
         select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }),
-        insert: () => ({ values: mocks.inserted }),
+        insert: () => ({ values: (values: unknown) => { mocks.inserted(values); return { returning: async () => [{ id: draftId }] }; } }),
       }),
     };
     mocks.getDb.mockReturnValue(db);

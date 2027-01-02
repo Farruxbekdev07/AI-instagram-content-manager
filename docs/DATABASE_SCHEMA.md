@@ -45,6 +45,8 @@ The ledger tables have no foreign keys, so records survive an account purge. The
 
 `drizzle/0011_payme.sql` adds **payme_transactions** (one payment as Payme's Merchant API sees it: its ID, order, amount in tiyin, state, cancel reason and times in milliseconds) and the column `payment_orders.checkout_url`. A partial unique index allows one unfinished or paid payment per order. Until it is applied, nothing can be bought.
 
+`drizzle/0012_brands_and_onboarding.sql` adds **brands** (a client or brand with its audience, languages, voice, rules and goals; archived, never deleted), **brand_content** (which brand one idea, draft, series or generation belongs to; no row means none) and **workspace_settings** (user type, language of the new screens, onboarding progress, selected brand). Composite foreign keys keep a link inside one workspace, and everything goes with the workspace. It only adds tables, and marks every existing workspace as past the onboarding. Until it is applied, both features are hidden and everything else works as before.
+
 Catalog tables do not exist yet.
 
 ## Data rules

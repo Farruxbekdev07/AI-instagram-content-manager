@@ -2,20 +2,27 @@ import Link from "next/link";
 import { ArrowUpRight, FileText, Lightbulb, UserRound } from "lucide-react";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 import { DrizzleContentRepository } from "@/server/content-repository";
+import { MESSAGES } from "@/features/i18n/messages";
+import { worksForClients } from "@/features/onboarding/steps";
+import { getBrandState } from "@/server/brands";
 import { getDb } from "@/server/db/client";
+import { getUiLanguage, getWorkspaceSettings } from "@/server/workspace-settings";
 
 export default async function DashboardPage() {
   const context = await resolveWorkspaceContext();
   const content = new DrizzleContentRepository(getDb());
+  const { scope, selected, active } = await getBrandState(context.workspace.id);
+  const language = await getUiLanguage(context.workspace.id);
+  const t = MESSAGES[language].brands;
   const [totals, profile] = await Promise.all([
-    content.countContent(context.workspace.id),
+    content.countContent(context.workspace.id, scope),
     content.getProfile(context.workspace.id),
   ]);
 
   const metrics = [
-    { label: "Saved ideas", value: totals.savedIdeas, note: `${totals.ideas} total in your workspace`, icon: Lightbulb },
+    { label: "Saved ideas", value: totals.savedIdeas, note: `${totals.ideas} total ${selected ? "for this brand" : "in your workspace"}`, icon: Lightbulb },
     { label: "Drafts", value: totals.drafts, note: "Your saved content", icon: FileText },
-    { label: "Profile", value: profile?.niche ? "Ready" : "Set up", note: profile?.niche || "Add your niche and audience", icon: UserRound },
+    selected ? { label: "Brand", value: "Ready", note: selected.name, icon: UserRound } : { label: "Profile", value: profile?.niche ? "Ready" : "Set up", note: profile?.niche || "Add your niche and audience", icon: UserRound },
   ];
 
   return (
@@ -25,6 +32,8 @@ export default async function DashboardPage() {
         <h1 className="mt-1 text-3xl font-semibold tracking-tight">Good to see you{context.user.name ? `, ${context.user.name.split(" ")[0]}` : ""}.</h1>
         <p className="mt-2 text-sm text-muted">Set up your content profile, then save ideas and drafts as you work.</p>
       </header>
+
+      {active.length === 0 && worksForClients((await getWorkspaceSettings(context.workspace.id)).userType) && <section lang={language} className="mb-8 rounded-2xl border border-brand bg-white p-6 shadow-panel"><h2 className="font-semibold">{t.clientsTitle}</h2><p className="mt-1 max-w-2xl text-sm text-muted">{t.clientsText}</p><Link href="/brands/new" className="mt-5 inline-block rounded-xl bg-ink px-4 py-3 text-sm font-medium text-white">{t.addFirst}</Link></section>}
 
       <div className="mb-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {metrics.map(({ label, value, note, icon: Icon }) => (

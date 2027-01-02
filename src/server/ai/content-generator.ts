@@ -4,8 +4,9 @@ import type { z } from "zod";
 import { composeDraft, type DraftSections, type SectionId } from "@/features/drafts/sections";
 import { and, count, eq, gte, ne, sql } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
-import { generationRuns } from "@/server/db/schema";
+import { generationRuns, type Brand } from "@/server/db/schema";
 import { failStaleRuns } from "@/server/generation-repository";
+import { linkBrand } from "@/server/brands";
 import { holdCredits, settleTextCredits } from "@/server/billing/credits";
 import { ATTEMPT_WINDOW_MS, IN_FLIGHT_WINDOW_MS, MAX_ATTEMPTS_PER_DAY, MAX_ATTEMPTS_PER_WINDOW } from "./generation-limits";
 import { operationalLimit } from "./operational-limits";
@@ -14,7 +15,7 @@ import { AiProviderError } from "./core/errors";
 import { contentRules } from "./content-rules";
 import { evaluateOutput, toReport, type EvaluationContext, type Evaluator, type QualityRecord } from "./evaluation";
 import { generateJson, type RoutingRecord } from "./orchestrator";
-import { LANGUAGES, PROMPTS, type ContentFormat, type Language } from "./prompts/registry";
+import { BRAND_PROMPT_VERSION, LANGUAGES, PROMPTS, type ContentFormat, type Language } from "./prompts/registry";
 import { contentSchema, ideaSchema } from "./prompts/schemas";
 import { AiRoutingError, planRoute, type RoutePlan } from "./routing";
 import { modelKey } from "./model-registry";
@@ -32,6 +33,18 @@ type PromptProfile = { niche: string; subNiches?: string[]; targetAudience: { de
  */
 function promptProfile({ niche, subNiches, targetAudience, goals, tone, preferredFormats, constraints }: PromptProfile) {
   return { niche, subNiches, targetAudience, goals, tone, preferredFormats, constraints };
+}
+
+/**
+ * Whose voice the content has. A selected brand takes the place of the creator's own
+ * profile, which must not colour a client's content. Without one, nothing changes.
+ */
+function voice(profile: PromptProfile, brand?: Brand | null) {
+  return brand ? { brand: promptBrand(brand) } : { profile: promptProfile(profile) };
+}
+/** Only what describes the brand: no IDs, no state. */
+function promptBrand({ name, description, niche, targetAudience, tone, personality, guidelines, goals }: Brand) {
+  return { name, description, niche, targetAudience, tone, personality, communicationGuidelines: guidelines, goals };
 }
 
 type SourceIdea = { title: string; description: string; hook: string; angle: string; outline: string[]; callToAction: string };
@@ -62,7 +75,7 @@ export async function checkQuality(output: unknown, context: EvaluationContext) 
   return toReport(await evaluateOutput(EVALUATORS.filter(({ method }) => method === "heuristic"), output, context));
 }
 
-async function startRun(workspaceId: string, taskType: TaskType, prompt: { version: string; outputSchemaVersion: string }, plan: RoutePlan, correlationId: string, requestKey: string) {
+async function startRun(workspaceId: string, taskType: TaskType, prompt: { version: string; outputSchemaVersion: string }, plan: RoutePlan, correlationId: string, requestKey: string, brand?: Brand | null) {
   const db = getDb();
   // Outside the transaction: a rejected request must not roll this cleanup back.
   await failStaleRuns(workspaceId);
@@ -90,7 +103,8 @@ async function startRun(workspaceId: string, taskType: TaskType, prompt: { versi
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('ai:concurrency', 0))`);
     const [all] = await tx.select({ total: count() }).from(generationRuns).where(inFlight);
     if (all.total >= operationalLimit("AI_MAX_CONCURRENT_GENERATIONS")) throw new AiBusyError("global");
-    const [run] = await tx.insert(generationRuns).values({ id, workspaceId, taskType, provider: plan.models[0].provider, model: plan.models[0].modelId, promptVersion: prompt.version, outputSchemaVersion: prompt.outputSchemaVersion, status: "running", metadata: { correlationId, requestKey } }).returning({ id: generationRuns.id });
+    const [run] = await tx.insert(generationRuns).values({ id, workspaceId, taskType, provider: plan.models[0].provider, model: plan.models[0].modelId, promptVersion: brand ? `${prompt.version}+${BRAND_PROMPT_VERSION}` : prompt.version, outputSchemaVersion: prompt.outputSchemaVersion, status: "running", metadata: { correlationId, requestKey } }).returning({ id: generationRuns.id });
+    await linkBrand(tx, workspaceId, brand?.id, "runId", run.id);
     return run.id;
   });
 }
@@ -135,6 +149,7 @@ async function runGeneration<T, O>(input: {
   requestKey: string;
   prompt: { version: string; outputSchemaVersion: string; system: string; schema: z.ZodType<T> };
   userPrompt: string;
+  brand?: Brand | null;
   /** What the content is for, so that its quality can be judged. */
   brief?: EvaluationContext["brief"];
   maxOutputTokens: number;
@@ -151,7 +166,7 @@ async function runGeneration<T, O>(input: {
     if (!(error instanceof AiRoutingError)) throw error;
     throw new AiProviderError({ message: "AI generation is not configured for this task.", correlationId: input.correlationId, stage: "configuration" });
   }
-  const runId = await startRun(input.workspaceId, input.taskType, input.prompt, plan, input.correlationId, input.requestKey);
+  const runId = await startRun(input.workspaceId, input.taskType, input.prompt, plan, input.correlationId, input.requestKey, input.brand);
   const run = { workspaceId: input.workspaceId, runId, correlationId: input.correlationId, requestKey: input.requestKey };
   const usage = createUsageMeter({ workspaceId: input.workspaceId, runId });
   let routing: RoutingRecord | undefined;
@@ -172,6 +187,7 @@ async function runGeneration<T, O>(input: {
 
 export async function generateIdeas(input: {
   workspaceId: string;
+  brand?: Brand | null;
   profile: { niche: string; targetAudience: { description: string; painPoints: string[] }; goals: string[]; language: string; tone: string; preferredFormats: string[] };
   topic: string;
   language: Language;
@@ -179,7 +195,7 @@ export async function generateIdeas(input: {
   correlationId: string;
   requestKey: string;
 }) {
-  const context = { ...promptProfile(input.profile), language: LANGUAGES[input.language], topic: input.topic || "choose relevant topics from the profile", count: input.count };
+  const context = { ...(input.brand ? voice(input.profile, input.brand) : promptProfile(input.profile)), language: LANGUAGES[input.language], topic: input.topic || `choose relevant topics from the ${input.brand ? "brand" : "profile"}`, count: input.count };
   const prompt = PROMPTS.ideas;
   const { output, runId } = await runGeneration({
     ...input,
@@ -194,6 +210,7 @@ export async function generateIdeas(input: {
 
 export async function generateContent(input: {
   workspaceId: string;
+  brand?: Brand | null;
   profile: { niche: string; targetAudience: { description: string; painPoints: string[] }; goals: string[]; language: string; tone: string; preferredFormats: string[]; constraints: string[] };
   format: ContentFormat;
   topic: string;
@@ -207,8 +224,8 @@ export async function generateContent(input: {
     ...input,
     taskType: `content_${input.format}`,
     prompt,
-    brief: { topic: input.topic, audience: input.profile.targetAudience.description },
-    userPrompt: prompt.build({ format: input.format, language: input.language, context: { profile: promptProfile(input.profile), topic: input.topic, sourceIdea: promptIdea(input.sourceIdea) } }),
+    brief: { topic: input.topic, audience: input.brand ? input.brand.targetAudience : input.profile.targetAudience.description },
+    userPrompt: prompt.build({ format: input.format, language: input.language, context: { ...voice(input.profile, input.brand), topic: input.topic, sourceIdea: promptIdea(input.sourceIdea) } }),
     maxOutputTokens: prompt.maxOutputTokens(),
     toOutput: (data) => data,
   });
@@ -218,6 +235,7 @@ export async function generateContent(input: {
 /** Writes one section of an existing draft again, with the others as context. */
 export async function generateContentSection(input: {
   workspaceId: string;
+  brand?: Brand | null;
   profile: PromptProfile;
   format: ContentFormat;
   title: string;
@@ -235,7 +253,7 @@ export async function generateContentSection(input: {
     ...input,
     taskType: "content_section",
     prompt: { ...prompt, schema: prompt.schemas[input.section] },
-    userPrompt: prompt.build({ section: input.section, format: input.format, language: input.language, context: { profile: promptProfile(input.profile), title: input.title, sourceIdea: promptIdea(input.sourceIdea), otherSections, currentVersion } }),
+    userPrompt: prompt.build({ section: input.section, format: input.format, language: input.language, context: { ...voice(input.profile, input.brand), title: input.title, sourceIdea: promptIdea(input.sourceIdea), otherSections, currentVersion } }),
     maxOutputTokens: prompt.maxOutputTokens(),
     toOutput: (content) => content,
   });
@@ -243,6 +261,7 @@ export async function generateContentSection(input: {
 
 export async function generateStorySeries(input: {
   workspaceId: string;
+  brand?: Brand | null;
   sourceType: string;
   sourceText: string;
   visualStyle: string;
@@ -257,7 +276,7 @@ export async function generateStorySeries(input: {
     taskType: "story_series",
     prompt,
     brief: { topic: input.sourceText },
-    userPrompt: prompt.build({ episodeCount: input.episodeCount, language: input.language, context: { sourceType: input.sourceType, source: input.sourceText, visualStyle: input.visualStyle } }),
+    userPrompt: prompt.build({ episodeCount: input.episodeCount, language: input.language, context: { sourceType: input.sourceType, source: input.sourceText, visualStyle: input.visualStyle, ...(input.brand ? { brand: promptBrand(input.brand) } : {}) } }),
     maxOutputTokens: prompt.maxOutputTokens(),
     toOutput: (data) => ({ ...data, episodes: data.episodes.slice(0, input.episodeCount) }),
   });
@@ -266,6 +285,7 @@ export async function generateStorySeries(input: {
 
 export async function generateStoryEpisode(input: {
   workspaceId: string;
+  brand?: Brand | null;
   language: Language;
   /** Only story material: no IDs or timestamps. */
   context: Record<string, unknown>;
@@ -278,7 +298,7 @@ export async function generateStoryEpisode(input: {
     ...input,
     taskType: "story_episode",
     prompt,
-    userPrompt: prompt.build({ language: input.language, context: input.context }),
+    userPrompt: prompt.build({ language: input.language, context: { ...input.context, ...(input.brand ? { brand: promptBrand(input.brand) } : {}) } }),
     maxOutputTokens: prompt.maxOutputTokens(),
     toOutput: (data) => data,
   });

@@ -1,12 +1,13 @@
 import "server-only";
 import { and, asc, count, desc, eq, sql } from "drizzle-orm";
+import { inScope, linkBrand, type BrandScope } from "./brands";
 import { getDb } from "./db/client";
 import { storyEpisodes, storySeries, type StoryCharacter, type StoryScene } from "./db/schema";
 
 export const MAX_SERIES_PER_WORKSPACE = 100;
 
 /** Every query is bounded by the workspace; an ID alone never reaches a row. */
-export async function listSeries(workspaceId: string, { limit, offset }: { limit: number; offset: number }) {
+export async function listSeries(workspaceId: string, { limit, offset, scope }: { limit: number; offset: number; scope?: BrandScope }) {
   return getDb()
     .select({
       id: storySeries.id, title: storySeries.title, logline: storySeries.logline, language: storySeries.language, sourceType: storySeries.sourceType,
@@ -14,7 +15,7 @@ export async function listSeries(workspaceId: string, { limit, offset }: { limit
       storyboarded: sql<number>`(select count(*)::int from story_episodes e where e.workspace_id = story_series.workspace_id and e.series_id = story_series.id and e.scenes <> '[]'::jsonb)`,
     })
     .from(storySeries)
-    .where(eq(storySeries.workspaceId, workspaceId))
+    .where(and(eq(storySeries.workspaceId, workspaceId), inScope(scope, "seriesId", storySeries.workspaceId, storySeries.id)))
     .orderBy(desc(storySeries.createdAt))
     .limit(limit)
     .offset(offset);
@@ -49,10 +50,12 @@ export async function createSeries(
   workspaceId: string,
   series: Omit<typeof storySeries.$inferInsert, "id" | "workspaceId" | "createdAt" | "updatedAt">,
   episodes: { title: string; summary: string }[],
+  brandId?: string | null,
 ) {
   return getDb().transaction(async (tx) => {
     const [created] = await tx.insert(storySeries).values({ ...series, workspaceId }).returning({ id: storySeries.id });
     await tx.insert(storyEpisodes).values(episodes.map((episode, index) => ({ ...episode, workspaceId, seriesId: created.id, number: index + 1 })));
+    await linkBrand(tx, workspaceId, brandId, "seriesId", created.id);
     return created.id;
   });
 }

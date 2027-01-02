@@ -11,6 +11,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -23,6 +24,7 @@ export const generationStatus = pgEnum("generation_status", ["queued", "running"
 export const videoAssetStatus = pgEnum("video_asset_status", ["pending", "uploaded", "processing", "ready", "failed"]);
 
 export type CreatorGoals = string[];
+export type ContentLanguage = "uz" | "ru" | "en";
 export type CreatorAudience = { description: string; painPoints: string[] };
 export type DraftBody = { text: string };
 /** `appearance` is in English: it is pasted into image and video prompts. */
@@ -320,6 +322,81 @@ export const storyEpisodes = pgTable(
       name: "story_episodes_series_tenant_fk",
     }).onDelete("cascade"),
     check("story_episodes_number_positive", sql`${table.number} > 0`),
+  ],
+);
+
+/** A client or brand whose content is made in this workspace. Archived, never deleted: its content stays. */
+export const brands = pgTable(
+  "brands",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    /** Without the @. */
+    instagramUsername: text("instagram_username"),
+    niche: text("niche").notNull().default(""),
+    targetAudience: text("target_audience").notNull().default(""),
+    languages: jsonb("languages").$type<ContentLanguage[]>().notNull(),
+    tone: text("tone").notNull().default(""),
+    personality: text("personality").notNull().default(""),
+    guidelines: text("guidelines").notNull().default(""),
+    goals: jsonb("goals").$type<CreatorGoals>().notNull().default(sql`'[]'::jsonb`),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  // A constraint, not an index: the migration has to create it before the keys that point to it.
+  (table) => [unique("brands_workspace_id_uq").on(table.workspaceId, table.id)],
+);
+
+/**
+ * Which brand an idea, draft, series or generation belongs to; no row means none.
+ * A table of its own, so that older content and a database without this migration
+ * work as before. The keys include the workspace, so a link cannot cross workspaces.
+ */
+export const brandContent = pgTable(
+  "brand_content",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    brandId: uuid("brand_id").notNull(),
+    ideaId: uuid("idea_id"),
+    draftId: uuid("draft_id"),
+    seriesId: uuid("series_id"),
+    runId: uuid("run_id"),
+  },
+  (table) => [
+    index("brand_content_brand_idx").on(table.workspaceId, table.brandId),
+    uniqueIndex("brand_content_idea_uq").on(table.workspaceId, table.ideaId),
+    uniqueIndex("brand_content_draft_uq").on(table.workspaceId, table.draftId),
+    uniqueIndex("brand_content_series_uq").on(table.workspaceId, table.seriesId),
+    uniqueIndex("brand_content_run_uq").on(table.workspaceId, table.runId),
+    foreignKey({ columns: [table.workspaceId, table.brandId], foreignColumns: [brands.workspaceId, brands.id], name: "brand_content_brand_tenant_fk" }).onDelete("cascade"),
+    foreignKey({ columns: [table.workspaceId, table.ideaId], foreignColumns: [contentIdeas.workspaceId, contentIdeas.id], name: "brand_content_idea_tenant_fk" }).onDelete("cascade"),
+    foreignKey({ columns: [table.workspaceId, table.draftId], foreignColumns: [contentDrafts.workspaceId, contentDrafts.id], name: "brand_content_draft_tenant_fk" }).onDelete("cascade"),
+    foreignKey({ columns: [table.workspaceId, table.seriesId], foreignColumns: [storySeries.workspaceId, storySeries.id], name: "brand_content_series_tenant_fk" }).onDelete("cascade"),
+    foreignKey({ columns: [table.workspaceId, table.runId], foreignColumns: [generationRuns.workspaceId, generationRuns.id], name: "brand_content_run_tenant_fk" }).onDelete("cascade"),
+    check("brand_content_one_item", sql`num_nonnulls(${table.ideaId}, ${table.draftId}, ${table.seriesId}, ${table.runId}) = 1`),
+  ],
+);
+
+/** What the workspace chose about the app itself. No row means a new customer, who sees the onboarding. */
+export const workspaceSettings = pgTable(
+  "workspace_settings",
+  {
+    workspaceId: uuid("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+    userType: text("user_type"),
+    uiLanguage: text("ui_language").$type<ContentLanguage>().notNull().default("en"),
+    /** The onboarding step to show next. */
+    onboardingStep: integer("onboarding_step").notNull().default(0),
+    onboardingCompletedAt: timestamp("onboarding_completed_at", { withTimezone: true }),
+    selectedBrandId: uuid("selected_brand_id"),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    foreignKey({ columns: [table.workspaceId, table.selectedBrandId], foreignColumns: [brands.workspaceId, brands.id], name: "workspace_settings_brand_tenant_fk" }),
+    check("workspace_settings_valid", sql`${table.onboardingStep} >= 0 and ${table.uiLanguage} in ('uz', 'ru', 'en') and (${table.userType} is null or ${table.userType} in ('creator', 'smm', 'agency', 'business'))`),
   ],
 );
 
@@ -754,6 +831,8 @@ export type ReelRender = typeof reelRenders.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type StorySeries = typeof storySeries.$inferSelect;
 export type StoryEpisode = typeof storyEpisodes.$inferSelect;
+export type Brand = typeof brands.$inferSelect;
+export type WorkspaceSettings = typeof workspaceSettings.$inferSelect;
 export type Workspace = typeof workspaces.$inferSelect;
 export type CreatorProfile = typeof creatorProfiles.$inferSelect;
 export type ContentIdea = typeof contentIdeas.$inferSelect;

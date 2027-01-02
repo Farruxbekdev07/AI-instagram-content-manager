@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { Pager } from "@/features/pagination/pager";
 import { SOURCE_TYPES, STORY_LANGUAGES } from "@/features/stories/story-format";
+import { getBrandState } from "@/server/brands";
 import { isMissingTable } from "@/server/db/errors";
 import { pageQuery, pageSlice, parsePage } from "@/server/pagination";
 import { listSeries } from "@/server/story-repository";
@@ -10,9 +11,10 @@ import { resolveWorkspaceContext } from "@/server/workspace-context";
 export default async function StoriesPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const { workspace } = await resolveWorkspaceContext();
   const page = parsePage((await searchParams).page);
+  const { scope } = await getBrandState(workspace.id);
   let rows: Awaited<ReturnType<typeof listSeries>>;
   try {
-    rows = await listSeries(workspace.id, pageQuery(page));
+    rows = await listSeries(workspace.id, { ...pageQuery(page), scope });
   } catch (error) {
     if (!isMissingTable(error)) throw error;
     return <div className="mx-auto max-w-5xl p-5 pt-20 md:p-10 md:pt-10"><p role="status" className="rounded-2xl border border-line bg-white p-6 text-sm text-muted">Story studio is not ready on this server yet.</p></div>;

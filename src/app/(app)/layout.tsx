@@ -1,7 +1,12 @@
 import Link from "next/link";
 import { UserButton } from "@clerk/nextjs";
+import { redirect } from "next/navigation";
+import { BrandSwitcher } from "@/features/brands/brand-switcher";
+import { MESSAGES } from "@/features/i18n/messages";
 import { AfterHydration } from "@/features/account/after-hydration";
+import { getBrandState } from "@/server/brands";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
+import { getUiLanguage, getWorkspaceSettings, needsOnboarding } from "@/server/workspace-settings";
 
 const navigation = [
   { href: "/dashboard", label: "Overview" },
@@ -16,17 +21,22 @@ const navigation = [
 ];
 
 export default async function WorkspaceLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const { workspace } = await resolveWorkspaceContext();
+  const { workspace, profile } = await resolveWorkspaceContext();
+  if (needsOnboarding(await getWorkspaceSettings(workspace.id), profile)) redirect("/onboarding");
+  const brands = await getBrandState(workspace.id);
+  const language = await getUiLanguage(workspace.id);
 
   return (
     <main className="min-h-screen md:flex">
-      <aside className="w-full border-b border-line bg-white p-5 md:fixed md:inset-y-0 md:w-64 md:border-b-0 md:border-r">
-        <Link href="/dashboard" className="mb-9 flex items-center gap-3 px-1">
+      <aside className="w-full border-b border-line bg-white p-5 md:fixed md:inset-y-0 md:w-64 md:overflow-y-auto md:border-b-0 md:border-r">
+        <Link href="/dashboard" className="mb-6 flex items-center gap-3 px-1">
           <span className="grid h-10 w-10 place-items-center rounded-2xl bg-ink text-lg font-semibold text-white">s</span>
           <span><span className="block font-semibold tracking-tight">studio<span className="text-brand">.</span></span><span className="block text-xs text-muted">{workspace.name}</span></span>
         </Link>
+        {brands.ready && <BrandSwitcher brands={brands.active.map(({ id, name }) => ({ id, name }))} selectedId={brands.selected?.id ?? ""} language={language} />}
         <p className="mb-3 px-2 text-[10px] font-semibold uppercase tracking-[.16em] text-neutral-400">Workspace</p>
         <nav aria-label="Workspace" className="grid grid-cols-2 gap-1 md:grid-cols-1">
+          {brands.ready && <Link href="/brands" lang={language} className="order-first rounded-xl px-3 py-2.5 text-sm text-neutral-600 transition hover:bg-neutral-100 hover:text-ink">{MESSAGES[language].brands.title}</Link>}
           {navigation.map(({ href, label }) => (
             <Link key={href} href={href} className="rounded-xl px-3 py-2.5 text-sm text-neutral-600 transition hover:bg-neutral-100 hover:text-ink">{label}</Link>
           ))}

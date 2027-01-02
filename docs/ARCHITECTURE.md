@@ -114,9 +114,9 @@ To add a provider: write an adapter, register it in `orchestrator.ts`, add catal
 ### Content quality
 Evaluators are registered in `EVALUATORS` in `content-generator.ts`. They run on the validated answer of every generation, and the result is stored in the run's `metadata.quality`. A result that fails its Zod schema, an error, or more than five seconds means `not_evaluated`; the content is delivered either way. A score below 70 is only valid with a reason and advice.
 
-- `content-rules` is the only one. It scores the hook, readability, language, relevance, call to action, hashtags, repetition and, for series and episodes, story coherence; the total is their average. Word lists and sentence lengths are separate for Uzbek (both alphabets), Russian and English. It sees form, not taste, grammar or truth, and the page says so.
+- `content-rules` is the only one. It scores the hook, readability, language, relevance, call to action, hashtags, repetition and, for series and episodes, story coherence; the total is the plain average of those that could be judged. Word lists and sentence lengths are separate for Uzbek (both alphabets), Russian and English. It sees form, not taste, grammar or truth, and the page says so.
 - Ideas and single regenerated sections are not scored on their own.
-- `server/quality.ts` scores stored drafts, series and episodes again when their page is shown, so the report always fits the saved text. Only evaluators with the method `heuristic` are used there, so a page view can never cost money. Drafts do not store their language, so it is guessed, and without a linked idea relevance is left out.
+- `server/quality.ts` scores stored drafts, series and episodes again when their page is shown, so the report always fits the saved text. Only evaluators with the method `heuristic` are used there, so a page view can never cost money. Drafts do not store their language, so it is guessed. Relevance is left out without a linked idea, or when nothing matches and the idea is one word or in another language.
 - To add a model as an evaluator, register one with the method `model`. Its request must go through the orchestrator and the usage meter like any other; that part does not exist yet.
 
 ## Background jobs (`src/server/jobs`, `trigger/`)

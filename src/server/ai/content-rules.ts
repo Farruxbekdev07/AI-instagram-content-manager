@@ -1,3 +1,4 @@
+import { detectLanguage } from "@/features/drafts/sections";
 import type { Criterion, CriterionId } from "@/features/quality/report";
 import type { EvaluationContext, Evaluator } from "./evaluation";
 import type { Language } from "./prompts/registry";
@@ -23,15 +24,15 @@ const RULES: Record<Language, { sentence: number; common: Set<string>; slowOpeni
     slowOpening: /^(assalomu?|salom|hammaga salom|bugun (biz|men|sizlar)|(bu|ushbu) (video|post|reels)\p{L}*|men sizga|bir bor ekan|qadim zamonda)(?!\p{L})/u,
     attention: ["nega", "nima", "qanday", "qachon", "xato", "sir", "hech", "faqat", "to'xta", "bilasiz", "tasavvur", "aslida", "haqiqat", "birdan", "kutilmagan"],
     you: /^(siz\p{L}*|sen(i|ing|ga|da|dan)?|\p{L}+(ingiz|asiz|ysiz)(ni|ning|ga|da|dan)?)$/u,
-    actions: ["saqla", "yozing", "yozib", "izoh", "fikr", "obuna", "ulash", "kuzat", "bosing", "sinab", "yubor", "belgila", "buyurtma", "qo'shil", "oching", "qoldir", "murojaat", "boshla", "ko'ring", "ayting", "tomosha"],
+    actions: ["saqla", "yozing", "yozib", "izoh", "fikr", "obuna", "ulash", "kuzat", "bosing", "sinab", "yubor", "belgila", "buyurtma", "qo'shil", "oching", "qoldir", "murojaat", "boshla", "ko'ring", "ayting", "tomosha", "qo'ng'iroq", "yozil", "o'qing"],
   },
   ru: {
     sentence: 18,
-    common: list("и в на с не что это как для по из но или а то так же он она они мы вы ты я его её их все всё если когда чтобы только уже ещё очень быть есть был была было может можно нужно после перед через который которые сегодня"),
+    common: list("и в на с не что это как для по из но или а то так же он она они мы вы ты я его её их все всё если когда чтобы только уже ещё очень быть есть был была было может можно нужно после перед через который которые сегодня ее еще"),
     slowOpening: /^(всем привет|привет|здравствуй(те)?|добрый день|сегодня (мы|я|хочу)|в этом (видео|посте|ролике)|я хочу рассказать|жил[аи]?[- ]был[аи]?)(?!\p{L})/u,
     attention: ["почему", "как", "что", "ошибк", "секрет", "никогда", "никто", "только", "стоп", "хватит", "представь", "правда", "вдруг", "неожидан"],
     you: /^(вы|вас|вам|вами|ваш\p{L}*|ты|тебя|тебе|тво(й|я|ё|е|и|его|ей|ему|их|им))$/u,
-    actions: ["сохран", "подпи", "напиш", "пиши", "коммент", "подел", "отправ", "жми", "нажм", "перейд", "переход", "попробу", "ставь", "смотри", "закаж", "расскаж", "остав", "отмет", "узнай", "начн", "присоедин"],
+    actions: ["сохран", "подпи", "напиш", "пиши", "коммент", "подел", "отправ", "жми", "нажм", "перейд", "переход", "попробу", "ставь", "смотри", "закаж", "расскаж", "остав", "отмет", "узнай", "начн", "присоедин", "запиш", "звони", "позвон", "куп", "чита", "выбер"],
   },
   en: {
     sentence: 20,
@@ -39,16 +40,18 @@ const RULES: Record<Language, { sentence: number; common: Set<string>; slowOpeni
     slowOpening: /^(hi|hello|hey (guys|everyone)|welcome|today (we|i)|in this (video|post|reel)|i want to (tell|talk)|once upon a time)(?!\p{L})/u,
     attention: ["why", "how", "what", "mistake", "secret", "never", "nobody", "stop", "only", "imagine", "truth", "actually", "wrong", "suddenly"],
     you: /^(you(r|rs|rself)?|you'\p{L}+)$/u,
-    actions: ["save", "follow", "comment", "share", "send", "tag", "try", "click", "tap", "watch", "tell", "write", "visit", "order", "join", "subscribe", "start", "download", "dm", "reply", "leave", "check"],
+    actions: ["save", "follow", "comment", "share", "send", "tag", "try", "click", "tap", "watch", "tell", "write", "visit", "order", "join", "subscribe", "start", "download", "dm", "reply", "leave", "check", "book", "call", "buy", "sign", "read", "learn"],
   },
 };
+/** In the titles the app gives to unnamed episodes; they say nothing about the subject. */
+const GENERIC_WORDS = list("qism эпизод серия episode part");
 const GENERIC_TAGS = list("love instagood instagram insta reels reel viral fyp foryou trend trending explore explorepage follow like likes photooftheday trendda tavsiya рекомендации реки рек тренд инстаграм рилс врек");
 const CYRILLIC_UZBEK: Record<string, string> = { а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "yo", ж: "j", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "x", ц: "ts", ч: "ch", ш: "sh", ъ: "'", ь: "", э: "e", ю: "yu", я: "ya", ў: "o'", қ: "q", ғ: "g'", ҳ: "h" };
 
-/** Lower case, one apostrophe, and Uzbek in Latin letters. */
+/** Lower case, one apostrophe, ё as е, and Uzbek in Latin letters. */
 function plain(text: string, language: Language): string {
   const lower = text.normalize("NFC").toLowerCase().replace(/[ʻʼ‘’`´]/g, "'");
-  return language === "uz" ? lower.replace(/[а-яёўқғҳ]/g, (letter) => CYRILLIC_UZBEK[letter] ?? letter) : lower;
+  return language === "uz" ? lower.replace(/[а-яёўқғҳ]/g, (letter) => CYRILLIC_UZBEK[letter] ?? letter) : lower.replace(/ё/g, "е");
 }
 const wordsOf = (text: string, language: Language): string[] => plain(text, language).match(/[\p{L}\p{M}\p{N}]+(?:['-][\p{L}\p{M}\p{N}]+)*/gu) ?? [];
 const sentencesOf = (text: string) => text.split(/(?<![.!?…])[.!?…]+(?:\s|$)|\n+/).map((sentence) => sentence.trim()).filter(Boolean);
@@ -60,8 +63,8 @@ const quote = (words: string[]) => words.map((word) => `“${word.slice(0, 40)}�
 function keywords(text: string, language: Language, max = 60): { word: string; stem: string }[] {
   const found = new Map<string, string>();
   for (const word of wordsOf(text, language)) {
-    const stem = word.slice(0, Math.max(4, Math.min(5, word.length - 1)));
-    if (word.length >= 4 && !/^\d+$/.test(word) && !RULES[language].common.has(word) && !found.has(stem)) found.set(stem, word);
+    const stem = word.slice(0, Math.max(3, Math.min(5, word.length - 1)));
+    if (word.length >= 4 && !/^\d/.test(word) && !GENERIC_WORDS.has(word) && !RULES[language].common.has(word) && !found.has(stem)) found.set(stem, word);
   }
   return [...found].slice(0, max).map(([stem, word]) => ({ word, stem }));
 }
@@ -85,7 +88,8 @@ function judgeHook(hook: string, language: Language, story: boolean): Criterion 
       : hook.length > 125 && [25, `The opening has ${hook.length} characters, and Instagram shows only about 125 before “more”.`, "Put the strongest words first, or shorten it."],
     words.length < 3 && [20, "The opening is only a word or two.", "Say what the viewer will get or what is surprising."],
     rules.slowOpening.test(plain(hook, language).trim()) && [35, "It opens with a greeting or an announcement, which people scroll past.", "Drop the introduction and start with the point itself."],
-    !attention && [story ? 20 : 35, "It has no question, number, contrast or direct address.", "Ask a question, name a number or a common mistake, or speak to the viewer."],
+    // A plain statement can be a strong opening, so this alone is a hint and not a low score.
+    !attention && [story ? 20 : 25, "It has no question, number, contrast or direct address.", "Ask a question, name a number or a common mistake, or speak to the viewer."],
   ]);
 }
 
@@ -120,7 +124,7 @@ function judgeLanguage(text: string, language: Language): Criterion {
   const words = wordsOf(text, language);
   const common = (of: Language) => wordsOf(text, of).filter((word) => RULES[of].common.has(word)).length;
   const foreign = (Object.keys(RULES) as Language[]).filter((other) => other !== language).sort((a, b) => common(b) - common(a))[0];
-  const wrongAlphabet = language === "ru" ? latin / letters > 0.4 : language === "en" && cyrillic / letters > 0.2;
+  const wrongAlphabet = language === "ru" ? latin / letters > 0.66 : language === "en" && cyrillic / letters > 0.2;
   const wrongLanguage = wrongAlphabet || (words.length >= 12 && common(foreign) >= 3 && common(foreign) > 2 * common(language));
   const mixedWords = [...new Set(text.match(/[\p{L}]+/gu) ?? [])].filter((word) => /\p{Script=Cyrillic}/u.test(word) && /\p{Script=Latin}/u.test(word)).slice(0, 3);
   const apostrophes = new Set([...text.matchAll(/[oOgG](['ʻʼ‘’`´])/g)].map(([, mark]) => mark));
@@ -137,15 +141,14 @@ function judgeLanguage(text: string, language: Language): Criterion {
   ]);
 }
 
-const mostlyCyrillic = (text: string) => count(text, /\p{Script=Cyrillic}/gu) > count(text, /\p{Script=Latin}/gu);
-
-/** Null if there is nothing to compare with, or the idea is in another alphabet and so cannot match. */
+/** Null if there is nothing to compare with, too little to tell, or the idea is in another language and so cannot match. */
 function judgeRelevance(text: string, language: Language, brief: EvaluationContext["brief"]): Criterion | null {
   const wanted = keywords(brief?.topic ?? "", language, 200);
   const words = wordsOf(text, language);
   if (!wanted.length || !words.length) return null;
   const missing = wanted.filter(({ stem }) => !words.some((word) => word.startsWith(stem)));
-  if (missing.length === wanted.length && mostlyCyrillic(brief!.topic) !== mostlyCyrillic(text)) return null;
+  const topicLanguage = detectLanguage(brief!.topic);
+  if (missing.length === wanted.length && (wanted.length === 1 || (topicLanguage && topicLanguage !== language))) return null;
   // A long source is not expected to come back word for word.
   const share = Math.min(1, (wanted.length - missing.length) / Math.min(wanted.length, 12));
   const audience = keywords(brief?.audience ?? "", language);
@@ -170,7 +173,8 @@ function judgeHashtags(tags: string[], text: string, language: Language, brief: 
   const names = tags.map((tag) => plain(tag.replace(/^#/, ""), language));
   const generic = names.filter((name) => GENERIC_TAGS.has(name)).length;
   const subject = keywords(`${brief?.topic ?? ""} ${text}`, language, 400);
-  const related = names.some((name) => subject.some(({ stem }) => name.includes(stem)));
+  const words = wordsOf(text, language);
+  const related = names.some((name) => subject.some(({ stem }) => name.includes(stem)) || (name.length >= 3 && words.some((word) => word.startsWith(name))));
   return grade("hashtags", names.length ? [
     names.length < 3 && [20, `There ${names.length === 1 ? "is only one hashtag" : "are only two hashtags"}.`, "Use 3 to 15, from broad to specific."],
     names.length > 15 && [20, `There are ${names.length} hashtags, which looks like spam.`, "Keep the 5 to 15 closest to the subject."],
@@ -217,12 +221,14 @@ function judgeSeries({ characters, episodes }: Series, language: Language): Crit
   ]);
 }
 
-function judgeEpisode({ scenes }: Episode, language: Language, { characters, about }: NonNullable<NonNullable<EvaluationContext["brief"]>["story"]>): Criterion {
+function judgeEpisode({ scenes }: Episode, language: Language, { characters, about }: NonNullable<NonNullable<EvaluationContext["brief"]>["story"]>): Criterion | null {
   const cast = new Set(characters.map((name) => plain(name, language).trim()));
   const unknown = [...new Set(scenes.flatMap(({ characterNames }) => characterNames).filter((name) => !cast.has(plain(name, language).trim())))];
   const told = wordsOf(scenes.map(({ narration }) => narration).join(" "), language);
   const appears = scenes.some(({ characterNames }) => characterNames.some((name) => cast.has(plain(name, language).trim()))) || characters.some((name) => isNamed(name, told, language));
   const subject = keywords(about, language);
+  // A series written by hand may have neither a cast nor a plan yet.
+  if (!characters.length && !subject.length) return null;
   const linked = subject.some(({ stem }) => told.some((word) => word.startsWith(stem)));
   return grade("coherence", [
     unknown.length > 0 && [Math.min(50, 32 + 9 * (unknown.length - 1)), `These names are not in the cast: ${quote(unknown.slice(0, 4))}.`, "Use the names from the series, or add the character there first."],
@@ -236,7 +242,7 @@ const joined = (...parts: string[]) => parts.filter((part) => part.trim()).join(
 
 export const contentRules: Evaluator = {
   id: "content-rules",
-  version: "1",
+  version: "2",
   method: "heuristic",
   async evaluate(output, { taskType, language: requested, brief }) {
     if (!Object.hasOwn(RULES, requested)) return null;

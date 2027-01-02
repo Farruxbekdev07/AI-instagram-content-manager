@@ -42,7 +42,7 @@ Without a database or FFmpeg the tests that need them are skipped, not failed: r
 `npm run dev` also runs the app in a browser, but it uses the services named in `.env.local` (sign-in, database, storage). Check that they are development ones first; an agent must not open that file.
 
 ## Waiting for a deployment
-Railway deployed `5d940c8` on 2027-01-02. Checked there: every main page opens, script and `.srt` export, a trim, background music at "Loud", and the voice-over controls are visible. Items 1 to 3 are free; the ones marked **paid** each need the user's approval.
+Staging runs `74cb434` (2027-01-02), and every push is deployed there automatically. Checked there: every main page opens, script and `.srt` export, a trim, background music at "Loud", the voice-over controls are visible, and the quality panel of an episode at computer and phone width. Items 1 to 3 are free; the ones marked **paid** each need the user's approval.
 
 1. Listen to a Reel with a real voice and real music, at all three volumes.
 2. Trim a real phone video (MOV) and a WebM, and check the cut, the sound and the colors.
@@ -55,4 +55,80 @@ Railway deployed `5d940c8` on 2027-01-02. Checked there: every main page opens, 
 9. Error monitoring: the test error of 2027-01-02 05:51 UTC (`unhandled_request_error`, `TypeError`) appears in Sentry, with no message text, URL or email in it.
 10. Not checked live either: direct video upload, and ideas and drafts.
 11. Draft sections: open a saved draft and look at the "Regenerate one section with AI" panel on a phone and a computer (free). **Paid:** regenerate one section, then restore the earlier version.
-12. Content quality (free): open a saved draft, a series and an episode, and judge whether the scores and the advice make sense to a native reader of Uzbek and Russian.
+12. Content quality (free, except a new AI draft): see [Checking content quality](#checking-content-quality).
+
+## Checking content quality
+The scores come from fixed rules, so opening a page never calls an AI. No migration is needed. Expected scores are for version 2 of the rules ("fix: calibrate the content quality rules"); `74cb434` still has version 1, which gives some good Uzbek posts a low score.
+
+| Page | Steps | Expected | Costs |
+|---|---|---|---|
+| Saved draft | Save a creator profile first (drafts need one). Drafts → New draft → "Start with a blank draft", paste a sample below, save | Panel "Content quality" beside the editor, above the history; "read as" names the right language; the text is unchanged and there is one version | Free |
+| Saved draft with an idea | Save an idea titled "Choyxona oshi siri", choose it under "Related idea", save | "Relevance" appears. With an idea about something else it falls below 70 | Free |
+| Edited draft | Delete the last paragraph before the hashtags, save | "Call to action" falls, with a reason and advice | Free |
+| Series | New series → "I write it myself". Write a summary for at least one episode, save, go back to the series | Panel under the episodes with "Story coherence". Without any summary there is no panel | Free |
+| Episode | Add a scene with narration, save | Panel above the editor. An episode without scenes has none | Free |
+| New draft by AI | Drafts → New draft → Generate draft | Panel above the unsaved text | **One paid Gemini request**; ask first. It failed with 503 on staging |
+| Phone | Repeat one of them at 375 px | Nothing is cut off and the page does not scroll sideways | Free |
+
+Samples. The first four should have no score below 70 without an idea, and the first two also with the one above. The last one should be weak in the hook (40), the call to action (40) and the hashtags (65).
+
+```text
+Choyxonada osh nega boshqacha mazali?
+
+Siri guruchda emas, yog'da. Dumba yog'ini past olovda eriting.
+
+Siz oshga nima qo'shasiz? Izohda yozing!
+
+#osh #palov #retsept
+```
+```text
+Чойхонада ош нега бошқача мазали?
+
+Сири гуручда эмас, ёғда. Думба ёғини паст оловда эритинг.
+
+Сиз ошга нима қўшасиз? Изоҳда ёзинг!
+
+#ош #палов #рецепт
+```
+```text
+Три упражнения от боли в шее
+
+Опустите плечи. Медленно поверните голову.
+
+Запишитесь на консультацию по ссылке в профиле.
+
+#шея #здоровье #упражнения
+```
+```text
+My grandmother kept her cast iron away from soap.
+
+I laughed. Then I ruined three pans.
+
+Book a class through the link in bio.
+
+#castiron #kitchen #cooking
+```
+```text
+Assalomu alaykum hammaga, bu mening sahifam
+
+Bugun havo yaxshi va biz uydamiz.
+
+Hammasi shu edi
+
+#viral #fyp #reels
+```
+
+What the rules get wrong, so that a surprise is not taken for a bug:
+
+| Criterion | Can be too high | Can be too low |
+|---|---|---|
+| Hook | Any question, or a number, in a dull or misleading opening | "Bir bor ekan…" in a tale; an opening of two words |
+| Readability | Simple sentences that make no sense | A long quotation or list on one line |
+| Language | **Grammar and spelling mistakes are not seen at all** | A Russian text that is mostly brand names |
+| Relevance | The words of the idea appear, but the text is about something else | The same idea in other words; a long idea of which the text covers a part |
+| Call to action | The verb appears in another sense | A request with a verb that is not in the list, or spelled without қ or oʻ |
+| Hashtags | One fitting tag among unrelated ones | Fitting tags that share no word with the text; none at all gives 0 |
+| Repetition | The same thought in other words | A refrain on purpose |
+| Story coherence | Contradictions between episodes | A character who is only called "she" |
+
+The total is the plain average of the criteria that could be judged. Measured: a good text about the wrong subject gets 30 for relevance and still 90 in total, and 100 if no idea is linked; a text without hook, call to action and hashtags gets 50; the last sample, weak in three criteria, still gets 74, which the panel shows in green. Look at the single criteria first.

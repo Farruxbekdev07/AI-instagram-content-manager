@@ -119,6 +119,42 @@ describe("content rules", () => {
   });
 });
 
+// Ordinary posts that an earlier version of the rules marked down for no good reason.
+describe("calibration", () => {
+  it.each([
+    ["uz, Latin", "Choyxona oshi siri", "Choyxonada osh nega boshqacha mazali?\n\nSiri guruchda emas, yog'da. Dumba yog'ini past olovda eriting.\n\nSiz oshga nima qo'shasiz? Izohda yozing!\n\n#osh #palov #retsept"],
+    ["uz, Cyrillic", "Чойхона оши сири", "Чойхонада ош нега бошқача мазали?\n\nСири гуручда эмас, ёғда. Думба ёғини паст оловда эритинг.\n\nСиз ошга нима қўшасиз? Изоҳда ёзинг!\n\n#ош #палов #рецепт"],
+    ["uz, no common words", "Bo'yin og'rig'i", "Bo'yin og'rig'iga uch mashq\n\nYelkangizni tushiring. Boshingizni sekin buring.\n\nProfildagi havola orqali yoziling.\n\n#boyin #mashq #salomatlik"],
+    ["ru, endings", "Боль в шее", "Три упражнения от боли в шее\n\nОпустите плечи. Медленно поверните голову.\n\nЗапишитесь на консультацию по ссылке в профиле.\n\n#шея #здоровье #упражнения"],
+    ["ru, brand names", "iPhone быстро садится", "Почему iPhone быстро садится\n\nОтключите Background App Refresh. Уберите Always On Display.\n\nСохраните пост.\n\n#iphone #apple #гаджеты"],
+    ["en, plain statement", "Cast iron care", "My grandmother kept her cast iron away from soap.\n\nI laughed. Then I ruined three pans.\n\nBook a class through the link in bio.\n\n#castiron #kitchen #cooking"],
+  ])("finds nothing weak in: %s", async (_name, title, text) => {
+    const { report } = (await draftQuality({ body: { text }, draftType: "caption" }, { title }))!;
+    expect(report.criteria.filter(({ score }) => score < GOOD_SCORE)).toEqual([]);
+    expect(report.criteria).toHaveLength(7);
+  });
+
+  it("does not compare a text with an idea in another language, or with a single word", async () => {
+    for (const topic of ["How to save money every month", "Как экономить деньги", "Sarmoya"]) expect((await judge("content_caption", "uz", GOOD.uz.content, { topic })).criteria.map(({ id }) => id)).not.toContain("relevance");
+  });
+
+  it("does not hold the numbered title of an unplanned episode against it", async () => {
+    for (const [language, title, narration] of [["uz", "1-qism", "Kichkina bulut cho'lga yo'l oldi."], ["ru", "Эпизод 1", "Маленькое облако отправилось в пустыню."], ["en", "Episode 1", "A small cloud set off for the desert."]]) {
+      const series = { title: "TEST Reel", logline: "", sourceText: "A test", language, characters: [] };
+      const episode = { number: 1, title, summary: "" };
+      const report = await episodeQuality(series, { ...episode, scenes: [{ narration, onScreenText: "", visual: "A cloud", durationSeconds: 5, characterIds: [] }], caption: "", hashtags: [] }, [episode]);
+      expect(report!.criteria.map(({ id }) => id).filter((id) => id === "relevance" || id === "coherence")).toEqual([]);
+    }
+  });
+
+  it("leaves a criterion it cannot judge out of the total", async () => {
+    const without = await judge("content_caption", "en", GOOD.en.content);
+    const off = await judge("content_caption", "en", GOOD.en.content, { topic: "Winter tyre change" });
+    expect([without.criteria.length, without.score]).toEqual([6, 100]);
+    expect([off.criteria.length, off.score]).toEqual([7, 90]);
+  });
+});
+
 describe("the evaluator registry", () => {
   const context = { taskType: "content_caption", language: "en" };
   const evaluator = (answer: unknown, method: Evaluator["method"] = "model"): Evaluator => ({ id: "mock", version: "1", method, evaluate: async () => answer as EvaluationResult });

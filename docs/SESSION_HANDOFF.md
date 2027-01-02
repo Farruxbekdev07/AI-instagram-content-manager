@@ -1,15 +1,15 @@
 # Session handoff
 
-Updated 2027-01-02, 08:48 UTC. Marks: **[now]** checked while writing, **[earlier]** checked live before, **[user]** reported by the user, **[unverified]** not checked.
+Updated 2027-01-02, 09:12 UTC. Marks: **[now]** checked while writing, **[earlier]** checked live before, **[user]** reported by the user, **[unverified]** not checked.
 Re-check anything that can change (deploys, provider state, prices) before relying on it.
 
 **In short**
-- New: **plans, customer credits, orders and checkout** ([BILLING](BILLING.md)), off until `BILLING_ENABLED=true`. Tested locally; not deployed, migrations `0009` to `0011` not applied.
-- New: **content quality scores** for drafts, series and episodes: eight criteria from 0 to 100, with a reason and advice for weak ones ([ARCHITECTURE](ARCHITECTURE.md#content-quality)). Fixed rules, no AI request, no migration. Not deployed, and not looked at in a browser yet.
-- **One section of a draft can be regenerated** (hook, body, call to action, hashtags), on the page of a saved draft ([ARCHITECTURE](ARCHITECTURE.md)). Tested with a mocked Gemini; not deployed, and not looked at in a browser yet. No migration.
+- New: **plans, customer credits, orders and checkout** ([BILLING](BILLING.md)), off until `BILLING_ENABLED=true`. The code is on staging, switched off; migrations `0009` to `0011` are not applied as far as known.
+- New: **content quality scores** for drafts, series and episodes: eight criteria from 0 to 100, with a reason and advice for weak ones ([ARCHITECTURE](ARCHITECTURE.md#content-quality)). Fixed rules, no AI request, no migration. Seen working on staging on an episode, at computer and phone width [now]. Calibrated afterwards (version 2 of the rules).
+- **One section of a draft can be regenerated** (hook, body, call to action, hashtags), on the page of a saved draft ([ARCHITECTURE](ARCHITECTURE.md)). Tested with a mocked Gemini; on staging, but not looked at there, because the workspace has no drafts. No migration.
 - **Payme** ([BILLING](BILLING.md#payme)), written from its documentation and tested against a stand-in. Off without keys; no request was ever sent to Payme.
 - All planned MVP features exist in code. What is left is mostly checking them with real services and preparing the launch.
-- **Staging runs `5d940c8`** [now], deployed by the user on 2027-01-02. Music, trimming, and script and `.srt` export work there. Railway stays on the Free plan, so keep pushing once per finished piece; [LOCAL_TESTING](LOCAL_TESTING.md) lists what is still unchecked.
+- **Staging ran `74cb434`** when this was written, and the push of the calibration commit replaces it. **Every push is deployed to staging automatically again**, since `0bb5a28`: GitHub shows a successful Railway deployment for each commit. Earlier notes that these commits were not deployed were wrong. All main pages open; [LOCAL_TESTING](LOCAL_TESTING.md) lists what is still unchecked.
 - Trigger.dev tasks deploy with every push and are up to date at `5231b92` [now]. The website and the worker can therefore be different versions: keep job inputs compatible both ways.
 - Sentry for server errors is on staging, and the user says `SENTRY_DSN` is set. A test error was raised on 2027-01-02 05:51 UTC; whether it reached Sentry is not confirmed yet.
 
@@ -32,8 +32,8 @@ AI Instagram Video Studio for creators in Uzbekistan and Central Asia: idea → 
 Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMITS.md), [DATABASE_SCHEMA](DATABASE_SCHEMA.md), [ROADMAP](ROADMAP.md), [PUBLISHING](PUBLISHING.md).
 
 ## 2. Git state [now]
-- Branch `feat/mvp-foundation`. Latest code commit: "feat: score content quality and advise on weak points", after `4c44792`, whose CI and Trigger.dev deploy succeeded.
-- 48 commits ahead of `origin/main`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own. No open PR, stash or extra worktree.
+- Branch `feat/mvp-foundation`. Latest code commit: "fix: calibrate the content quality rules", after `74cb434`, whose CI and Trigger.dev deploy succeeded. Pushed with the user's approval, because a push deploys staging.
+- 49 commits ahead of `origin/main`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own. No open PR, stash or extra worktree.
 - **Uncommitted, all to be left alone:**
   - `.env.example`: one blank line added (the user's).
   - `.claude/`, `.mcp.json`, `CLAUDE.md`: untracked Trigger.dev agent setup (the user's).
@@ -44,8 +44,8 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 |---|---|---|
 | Sign-in, workspace, profile, ideas, drafts and revisions | Done | Sign-in works [earlier]; the rest [unverified] |
 | AI ideas and drafts (Gemini) | Done | [unverified]; same provider path as the failing series flow |
-| Regenerate one section of a draft | Done against a mocked Gemini | Not deployed; needs a working Gemini |
-| Content quality scores | Done; rules, not a model | Not deployed; needs no Gemini on saved content |
+| Regenerate one section of a draft | Done against a mocked Gemini | Deployed, [unverified]; needs a working Gemini |
+| Content quality scores | Done; rules, not a model | Works on an episode [now]; a saved draft, a planned series and new AI content [unverified] |
 | AI story series and episodes | Done | **Fails: Gemini unavailable**, see section 10 |
 | Series written by hand, no AI | Done | Works [earlier] |
 | Storyboard editor | Done | Works [earlier] |
@@ -57,8 +57,8 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | Scene clips from the storyboard | Done against mocks | Never run for real |
 | fal.ai video generation | Done against mocks | **Never run for real**; a real attempt got 403 from fal, testing postponed until funded |
 | Connect Instagram, Publish Now | Done against a fake Instagram | Never run; needs `0008` and a Meta app |
-| Plans, credits, limits, `/admin/billing` | Done, local PostgreSQL | Not deployed; needs `0009` |
-| Prices, orders, `/billing`, payment webhook | Done with a pretend provider | Not deployed; needs `0010` |
+| Plans, credits, limits, `/admin/billing` | Done, local PostgreSQL | Deployed, switched off; needs `0009` |
+| Prices, orders, `/billing`, payment webhook | Done with a pretend provider | Deployed, switched off; needs `0010` |
 | Payme: Merchant API and payment page | Done against a stand-in | Never run; needs `0011`, a contract and keys |
 | Copilot, AutoPilot, scheduling, analytics, Click | Not built | – |
 | Generated voice-over (Gemini TTS) | Done against mocks | Hidden until its price is set; never run |
@@ -85,6 +85,7 @@ Decisions to keep:
 - Payme has two products with different keys. Both are supported, because which one the contract will be for is not known. Provider records change in one transaction with the order (`OrderGateway.transaction`).
 - A draft stays one text. Its sections are found by the headings `HOOK`, `CALL TO ACTION` and `HASHTAGS`, which must stay as they are in `features/drafts/sections.ts`, or older drafts lose their sections.
 - Quality scores come from fixed rules, so they cost nothing and can be worked out each time a page is shown. They are advice: nothing is changed or blocked because of one. A criterion that cannot be judged is left out.
+- The total quality score is a plain average, and criteria that cannot be judged are left out of it. So a text with one failed criterion still gets about 90, and leaving a criterion out can raise or lower the total. Whether to weight or cap it is an open question for the user.
 - A regenerated section is saved before its generation counts as successful, so a failed save is refunded.
 - A refund reported before its payment closes the order, so the late payment report gives nothing.
 - Error monitoring sends a fixed list of fields ([ARCHITECTURE](ARCHITECTURE.md#operations)), never messages, URLs, or user, workspace or file IDs. The official SDK was left out because it collects much more by default.
@@ -112,10 +113,10 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 
 ## 6. Railway
 - One project, two environments: `staging` and `production`. **Check the environment switcher before reading logs**; `production` opened by default and had no logs in the last day [earlier].
-- Staging: <https://ai-instagram-content-manager-staging.up.railway.app>. `/api/health` returns `ok`; it runs `5d940c8` [now]. Quick version check: `/api/integrations/instagram/callback` answers 404 on the old build and redirects on `ca46985` or later.
+- Staging: <https://ai-instagram-content-manager-staging.up.railway.app>. `/api/health` returns `ok`; it ran `74cb434` before the calibration commit was pushed. Version check without signing in: the newest entry with state `success` in `https://api.github.com/repos/Farruxbekdev07/AI-instagram-content-manager/deployments`.
 - Railway documents no commit-message switch to skip a deployment.
 - `production` shows a service "Online" [earlier]; its branch, version and variables are unknown.
-- The account is on the Free plan. Pushes after `ed3a308` started no deployment; the user started the one of 2027-01-02 by hand ("Deploy Latest Commit"; "Redeploy" would run the old code again). An agent must not upgrade, buy anything or deploy.
+- The account is on the Free plan. Pushes deploy by themselves again since 2027-01-02; before that, those after `ed3a308` did not. A deployment starts within seconds of the push, **before CI has finished**, and no migration is run. The user may want "Wait for CI" in the service settings. So push only what works without its migration. To go back: Deployments, the previous one, "Rollback". An agent must not upgrade, buy anything or deploy by hand.
 - Variables were not read. Files are cleaned hourly by the Trigger.dev task `file-cleanup` (since 2027-01-01; the user saw its first real run succeed). Accounts past their recovery period are deleted hourly by `account-purge`; the user says `CLERK_SECRET_KEY` is set in Trigger.dev. It must be the website's key [unverified]. No real deletion has run yet.
 - Useful log query: Observability, `logs{"ai-generation"}`.
 
@@ -144,7 +145,7 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - Local: FFmpeg is not in the project. A temporary copy is in `%TEMP%\claude\s\294998746722\scratchpad\ff` and a temporary PostgreSQL 16 (port 5499, databases `t1` to `t3`, stopped) in `...\scratchpad\pg`. Both may disappear. Start and stop it with `node_modules/@embedded-postgres/windows-x64/native/bin/pg_ctl.exe -D data -o "-p 5499" -l log.txt -w start` (`-m fast stop`) inside `pg`, with its output redirected, or the shell hangs. Then set `TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5499/t1` and both FFmpeg variables.
 
 ## 10. Bugs, test status, unfinished work
-**Checks on the content-quality commit, before pushing:** 611 tests passed, 3 skipped (real bucket), 0 failed; lint, typecheck, build and `db:check` clean [now].
+**Checks on the calibration commit:** 628 tests passed, 3 skipped (real bucket), 0 failed; lint, typecheck, build and `db:check` clean [now].
 
 **Voice-over controls on staging:** missing on 2027-01-01, visible since the deployment of 2027-01-02, so the price, key and worker settings are seen by the website. No voice-over was generated.
 

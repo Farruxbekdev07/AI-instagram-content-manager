@@ -50,7 +50,7 @@ export function episodeBrief(series: PlannedSeries, episode: PlannedEpisode, epi
   const earlier = episodes.filter(({ number }) => number < episode.number).map(({ title, summary }) => `${title} ${summary}`);
   return {
     topic: `${episode.title} ${episode.summary}`,
-    story: { characters: series.characters.map(({ name }) => name), about: [series.title, series.logline, ...earlier].join(" ") },
+    story: { characters: series.characters.map(({ name }) => name), about: [series.logline, ...earlier].join(" ") },
   };
 }
 

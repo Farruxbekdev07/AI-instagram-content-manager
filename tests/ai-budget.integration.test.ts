@@ -142,7 +142,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("global AI budget", () => {
     await generate(workspaceId);
     expect(await run(workspaceId)).toMatchObject({
       status: "succeeded", provider: "gemini", model: "test-fallback", promptVersion: "content-v2", outputSchemaVersion: "m2-v1",
-      metadata: { routing: { mode: "auto", reason: "operator_configured", selected: "gemini:test-fallback", fallback: { from: "gemini:test-primary", errorStage: "json_parse", downgrade: "unknown" } }, quality: { semantic: "evaluated", results: [{ id: "content-rules", version: "1", method: "heuristic" }] } },
+      metadata: { routing: { mode: "auto", reason: "operator_configured", selected: "gemini:test-fallback", fallback: { from: "gemini:test-primary", errorStage: "json_parse", downgrade: "unknown" } }, quality: { semantic: "evaluated", results: [{ id: "content-rules", version: "2", method: "heuristic" }] } },
     });
   });
 

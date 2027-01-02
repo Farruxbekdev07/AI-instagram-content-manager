@@ -66,6 +66,12 @@ describe("sections of a draft", () => {
     }
   });
 
+  it.each([
+    ["uz", "Yangi kolleksiya keldi! Narxi 200 ming so‘m. Buyurtma bering."], ["uz", "Oylik maoshingiz qayoqqa ketyapti?"], ["uz", "Bolalar nega kechasi uxlamaydi?"],
+    ["uz", "Болалар нега кечаси ухламайди? Эртак айтинг."], ["ru", "Почему iPhone быстро садится. Отключите Background App Refresh и Always On Display."],
+    ["en", "My dog's popular brushing routine"], ["en", "Three stretches fix a stiff neck. Turn slowly."], ["en", "Men love ham"],
+  ])("suggest %s for: %s", (language, text) => { expect(guessLanguage(text)).toBe(language); });
+
   it("suggest the language of the draft", () => {
     expect([TEXT + " va bu siz uchun", "Бу сиз учун қулай", "Это простой рецепт", "A simple recipe for you", ""].map(guessLanguage)).toEqual(["uz", "uz", "ru", "en", "uz"]);
   });
@@ -95,7 +101,7 @@ describe("the regenerate panel", () => {
     actions.regenerateDraftSectionAction.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
     await render();
     await click(HOOK);
-    expect(sent(0)).toEqual({ draftId: "d1", section: "hook", language: "en", requestKey: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(sent(0)).toEqual({ draftId: "d1", section: "hook", language: "uz", requestKey: expect.stringMatching(/^[0-9a-f-]{36}$/) });
     expect(button(HOOK).textContent).toBe("Writing…");
     expect(container.querySelector('[role="status"]')!.textContent).toContain("up to two minutes");
     for (const element of [button(HOOK), button(TAGS)]) expect(element.disabled).toBe(true);

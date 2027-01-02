@@ -88,12 +88,24 @@ export function composeDraft(sections: DraftSections): string {
   }).filter(Boolean).join("\n\n");
 }
 
-const UZBEK_WORDS = new Set(["va", "uchun", "bilan", "bu", "ham", "yoki", "siz", "qanday", "emas", "kerak", "har", "bir", "juda", "nima", "biz", "lekin"]);
+/** Whole words that one language uses all the time and the other does not. */
+const UZBEK_WORDS = /^(va|uchun|bilan|bu|yoki|siz|sizga|qanday|emas|kerak|har|bir|juda|nima|nega|biz|lekin|yangi|faqat|keyin|qiling|bering|oling|yozing|so'm|kun|kuni|ular|eng|ko'p|hech|shu|endi|bugun|ertaga)$/;
+const ENGLISH_WORDS = /^(the|a|an|and|or|is|are|was|were|of|to|in|on|for|with|this|that|it|you|your|my|i|we|our|how|why|what|when|not|from|at|as|be|have|do|don't|every|here|her|his|she|he|they)$/;
+/** Endings of Uzbek words in Latin letters that English words do not have. */
+const UZBEK_ENDINGS = /.{2}(larni|lari|larga|larning|ingiz|ingizni|dagi|ydi|yapti|moqda|amiz|ayman)$/;
+const UZBEK_CYRILLIC = /[ўқғҳ]|(?<!\p{L})(ва|нега|учун|билан|эмас|керак|каби|сиз|бир|бу|лекин)(?!\p{L})/iu;
+
+/** Null if the text shows no sign of any. */
+export function detectLanguage(text: string): "uz" | "ru" | "en" | null {
+  const count = (pattern: RegExp) => text.match(pattern)?.length ?? 0;
+  const cyrillic = count(/\p{Script=Cyrillic}/gu);
+  // Russian posts are often full of brand names in Latin letters.
+  if (cyrillic * 2 > count(/\p{Script=Latin}/gu)) return UZBEK_CYRILLIC.test(text) ? "uz" : "ru";
+  const words = text.toLowerCase().replace(/[ʻʼ‘’`]/g, "'").match(/\p{L}+(?:'\p{L}+)*/gu) ?? [];
+  const uzbek = words.filter((word) => UZBEK_WORDS.test(word) || UZBEK_ENDINGS.test(word) || /[og]'(?!(?:s|d|ll|re|ve)$)\p{L}/u.test(word)).length;
+  const english = words.filter((word) => ENGLISH_WORDS.test(word)).length;
+  return uzbek || english ? (uzbek >= english ? "uz" : "en") : null;
+}
 
 /** A first choice for the language menu, which the user can change. Drafts do not store their language. */
-export function guessLanguage(text: string): "uz" | "ru" | "en" {
-  const count = (pattern: RegExp) => text.match(pattern)?.length ?? 0;
-  if (count(/\p{Script=Cyrillic}/gu) > count(/\p{Script=Latin}/gu)) return /[ўқғҳ]/i.test(text) ? "uz" : "ru";
-  const words = new Set(text.toLowerCase().match(/\p{L}+/gu) ?? []);
-  return words.size === 0 || [...words].filter((word) => UZBEK_WORDS.has(word)).length >= 2 ? "uz" : "en";
-}
+export const guessLanguage = (text: string) => detectLanguage(text) ?? (/\p{L}/u.test(text) ? "en" : "uz");

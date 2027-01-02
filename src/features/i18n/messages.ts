@@ -58,6 +58,7 @@ const en = {
     newTitle: "New brand", editTitle: "Edit brand", content: "Content of this brand", ideas: "Ideas", drafts: "Drafts", series: "Story series", generations: "AI generations", notSet: "Not filled in", belongs: "Brand",
     notReady: "Brands are not ready on this server yet.", notFound: "This brand was not found.", limit: "Your plan allows {n} active brands. Archive one first.",
     gone: "This brand is no longer available. Choose another one.",
+    otherTab: "You chose another brand in another tab. The forms here still belong to: {name}.", startOver: "Start over with: {name}",
   },
   fields: {
     name: "Name", description: "Description", descriptionHint: "What it offers and what makes it different", instagramUsername: "Instagram username", niche: "Niche or category", targetAudience: "Target audience",
@@ -106,6 +107,7 @@ const uz: Messages = {
     newTitle: "Yangi brend", editTitle: "Brendni tahrirlash", content: "Bu brendning kontenti", ideas: "G'oyalar", drafts: "Qoralamalar", series: "Hikoya seriallari", generations: "AI yaratganlari", notSet: "To'ldirilmagan", belongs: "Brend",
     notReady: "Brendlar bu serverda hali tayyor emas.", notFound: "Bu brend topilmadi.", limit: "Tarifingizda {n} ta faol brend bo'lishi mumkin. Avval bittasini arxivlang.",
     gone: "Bu brend endi mavjud emas. Boshqasini tanlang.",
+    otherTab: "Boshqa oynada boshqa brendni tanladingiz. Bu yerdagi formalar hali ham shunga tegishli: {name}.", startOver: "Yangidan boshlash: {name}",
   },
   fields: {
     name: "Nomi", description: "Tavsif", descriptionHint: "Nima taklif qiladi va nimasi bilan ajralib turadi", instagramUsername: "Instagram foydalanuvchi nomi", niche: "Soha yoki toifa", targetAudience: "Maqsadli auditoriya",
@@ -152,6 +154,7 @@ const ru: Messages = {
     newTitle: "Новый бренд", editTitle: "Изменить бренд", content: "Контент этого бренда", ideas: "Идеи", drafts: "Черновики", series: "Серии историй", generations: "Генерации ИИ", notSet: "Не заполнено", belongs: "Бренд",
     notReady: "Бренды на этом сервере пока не готовы.", notFound: "Бренд не найден.", limit: "В вашем тарифе активных брендов может быть не больше {n}. Сначала отправьте один в архив.",
     gone: "Этот бренд больше недоступен. Выберите другой.",
+    otherTab: "В другой вкладке вы выбрали другой бренд. Формы здесь по-прежнему относятся к: {name}.", startOver: "Начать заново: {name}",
   },
   fields: {
     name: "Название", description: "Описание", descriptionHint: "Что предлагает и чем отличается", instagramUsername: "Имя пользователя в Instagram", niche: "Ниша или категория", targetAudience: "Целевая аудитория",

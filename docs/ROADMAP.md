@@ -23,7 +23,8 @@ Priorities for the AI Instagram Video Studio MVP, in order.
 - [x] Onboarding in Uzbek, Russian and English; progress is saved; existing customers never see it
 - [x] Brands and clients: create, edit, view, archive, switch; ideas, drafts, series and AI generations belong to a brand
 - [x] AI writes for the brand of the content (tested against a mocked Gemini)
-- [ ] Apply migration `0012` and check the whole flow on staging
+- [x] Migration `0012` on staging; brands, lists and switching checked there
+- [ ] Check the onboarding with a new account, and AI with a brand, on staging
 - [ ] Move older content to a brand; brands for videos; the rest of the interface in Uzbek and Russian (only if customers ask)
 
 ## M2 — Video generation

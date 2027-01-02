@@ -4,8 +4,8 @@ Updated 2027-01-02, evening. Marks: **[now]** checked while writing, **[earlier]
 Re-check anything that can change (deploys, provider state, prices) before relying on it.
 
 **In short**
-- New: **onboarding, and brands or clients** ([ARCHITECTURE](ARCHITECTURE.md#onboarding-and-brands)). Needs migration `0012`, which is not applied anywhere; until then both are hidden and the rest works as before (tested). Checked with a local database, a mocked Gemini and a local copy of the site with a pretend sign-in. Nothing of it was seen on staging yet.
-- New: **plans, customer credits, orders and checkout** ([BILLING](BILLING.md)), off until `BILLING_ENABLED=true`. The code is on staging, switched off; migrations `0009` to `0011` are not applied as far as known.
+- New: **onboarding, and brands or clients** ([ARCHITECTURE](ARCHITECTURE.md#onboarding-and-brands)). Migration `0012` is applied on staging [user], and the brand menu appeared there. Seen on staging [now]: an existing account skips the onboarding, creating brands with validation, separate lists, and saving from an older tab files the draft under the right brand. That check also found a bug, fixed afterwards: the page of the older tab started over for the other brand, so the customer did not see the saved draft. Onboarding of a new account and AI with a brand are [unverified] there.
+- New: **plans, customer credits, orders and checkout** ([BILLING](BILLING.md)), off until `BILLING_ENABLED=true`. The code is on staging, switched off; its migrations were applied with `0012` [user].
 - New: **content quality scores** for drafts, series and episodes: eight criteria from 0 to 100, with a reason and advice for weak ones ([ARCHITECTURE](ARCHITECTURE.md#content-quality)). Fixed rules, no AI request, no migration. Seen working on staging on an episode, at computer and phone width [now]. Calibrated afterwards (version 2 of the rules).
 - **One section of a draft can be regenerated** (hook, body, call to action, hashtags), on the page of a saved draft ([ARCHITECTURE](ARCHITECTURE.md)). Tested with a mocked Gemini; on staging, but not looked at there, because the workspace has no drafts. No migration.
 - **Payme** ([BILLING](BILLING.md#payme)), written from its documentation and tested against a stand-in. Off without keys; no request was ever sent to Payme.
@@ -34,7 +34,7 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 
 ## 2. Git state [now]
 - Branch `feat/mvp-foundation`. Latest code commit: "feat: add onboarding and brands", after `51e1345`, whose CI and deployments succeeded. Pushed with the user's approval, because a push deploys staging.
-- 50 commits ahead of `origin/main`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own. No open PR, stash or extra worktree.
+- 51 commits ahead of `origin/main`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own. No open PR, stash or extra worktree.
 - **Uncommitted, all to be left alone:**
   - `.env.example`: one blank line added (the user's).
   - `.claude/`, `.mcp.json`, `CLAUDE.md`: untracked Trigger.dev agent setup (the user's).
@@ -61,8 +61,8 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | Plans, credits, limits, `/admin/billing` | Done, local PostgreSQL | Deployed, switched off; needs `0009` |
 | Prices, orders, `/billing`, payment webhook | Done with a pretend provider | Deployed, switched off; needs `0010` |
 | Payme: Merchant API and payment page | Done against a stand-in | Never run; needs `0011`, a contract and keys |
-| Onboarding | Done, local PostgreSQL | Hidden until `0012` |
-| Brands and clients: pages, switching, content, AI context | Done, local PostgreSQL, mocked Gemini | Hidden until `0012` |
+| Onboarding | Done, local PostgreSQL | On staging; a new account is [unverified] |
+| Brands and clients: pages, switching, content, AI context | Done, local PostgreSQL, mocked Gemini | Pages and switching work [now]; AI [unverified] |
 | Copilot, AutoPilot, scheduling, analytics, Click | Not built | – |
 | Generated voice-over (Gemini TTS) | Done against mocks | Hidden until its price is set; never run |
 | Background music in Reels | Done, real FFmpeg locally | Works at "Loud": a 4-second tone repeated to the end, 10 dB quieter under the voice, and the choice was remembered (2027-01-02). Soft and Medium, and real music: [unverified] |
@@ -111,12 +111,12 @@ Thirteen migrations, `0000` to `0012`; `db:check` passes [now]. 31 tables:
 - Identity: `users`, `workspaces`, `workspace_members`, `creator_profiles`, `account_deletions`
 - Content: `content_ideas`, `content_drafts`, `draft_revisions`, `story_series`, `story_episodes`
 - Media: `video_assets`, `story_media`, `reel_renders`
-- Publishing (`0008`, not applied yet): `social_accounts`, `publications`, `publication_events`
-- Billing (`0009`, not applied yet): `subscriptions`, `credit_accounts`, `credit_ledger`, `credit_charges`, `billing_events`; `payment_orders` (`0010`) and `payme_transactions` (`0011`), not applied yet
-- Brands and onboarding (`0012`, not applied yet): `brands`, `brand_content`, `workspace_settings`
+- Publishing (`0008`): `social_accounts`, `publications`, `publication_events`
+- Billing (`0009`): `subscriptions`, `credit_accounts`, `credit_ledger`, `credit_charges`, `billing_events`; `payment_orders` (`0010`) and `payme_transactions` (`0011`)
+- Brands and onboarding (`0012`): `brands`, `brand_content`, `workspace_settings`
 - Operations: `generation_runs`, `generation_jobs`, `ai_usage`, `ai_usage_units`, `rate_limit_counters`
 
-**Staging:** the features that need `0006` and `0007` work there [earlier]; the journal table itself was not read. **Production database:** state unknown; do not touch.
+**Staging:** the user applied all pending migrations, `0008` to `0012`, on 2027-01-02 [user]; only the effect of `0012` was seen. The features that need `0006` and `0007` work there [earlier]; the journal table itself was not read. **Production database:** state unknown; do not touch.
 The user applies migrations; an agent must not run `db:migrate` against a real database.
 
 ## 6. Railway
@@ -153,7 +153,7 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - Local: FFmpeg is not in the project. A temporary copy is in `%TEMP%\claude\s\294998746722\scratchpad\ff` and a temporary PostgreSQL 16 (port 5499, databases `t1` to `t3`, stopped) in `...\scratchpad\pg`. Both may disappear. Start and stop it with `node_modules/@embedded-postgres/windows-x64/native/bin/pg_ctl.exe -D data -o "-p 5499" -l log.txt -w start` (`-m fast stop`) inside `pg`, with its output redirected, or the shell hangs. Then set `TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5499/t1` and both FFmpeg variables.
 
 ## 10. Bugs, test status, unfinished work
-**Checks on the brands commit:** 666 tests passed, 3 skipped (real bucket), 0 failed; lint, typecheck, build and `db:check` clean [now].
+**Checks on the latest commit:** 669 tests passed, 3 skipped (real bucket), 0 failed; lint, typecheck, build and `db:check` clean [now].
 
 **Voice-over controls on staging:** missing on 2027-01-01, visible since the deployment of 2027-01-02, so the price, key and worker settings are seen by the website. No voice-over was generated.
 
@@ -198,7 +198,7 @@ The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets an
 
 **Only the user can do**
 1. Look in Sentry for `unhandled_request_error` (`TypeError`, 2027-01-02 05:51 UTC). If it is missing, check `SENTRY_DSN` in the staging environment. Deployments work again when started by hand; choose the long-term host before launch.
-2. Apply migrations `0008` to `0012` (they add tables and one empty column; safe with the old build). After `0012`, follow [LOCAL_TESTING](LOCAL_TESTING.md#checking-onboarding-and-brands-on-staging). Then decide the plan contents and prices, and follow [BILLING](BILLING.md#turning-it-on).
+2. Try the onboarding with a new account on staging, step 7 of [LOCAL_TESTING](LOCAL_TESTING.md#checking-onboarding-and-brands-on-staging). Then decide the plan contents and prices, and follow [BILLING](BILLING.md#turning-it-on).
 3. Ask Payme which product the contract covers and for the test keys ([BILLING](BILLING.md#payme)). The sandbox run needs the user's approval.
 4. Create the Meta app and follow [PUBLISHING](PUBLISHING.md#setting-it-up). The owner's own account needs no review; other people's accounts need review and business verification.
 5. Check `AI_MODEL_PRICES` in Railway and Trigger.dev against the 2027 prices, and set `GEMINI_API_KEY` and the voice price in Trigger.dev ([OPERATIONS_LIMITS](OPERATIONS_LIMITS.md)).

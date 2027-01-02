@@ -72,7 +72,7 @@ Scene files no scene uses are deleted two days after their last change by the cl
 
 **Brands** (`src/server/brands.ts`, `features/brands`). A workspace has any number of brands, and one or none is selected (stored on the server). Rules:
 - Every query names the workspace of the signed-in user, and composite foreign keys repeat that in the database. An ID from elsewhere finds nothing.
-- Forms carry the brand they were opened for, and the server checks it again (`requireBrand`). So switching in another tab cannot file content under the wrong brand. AI output is filed by its stored generation, not by what the browser says.
+- Forms carry the brand they were opened for, and the server checks it again (`requireBrand`). So switching in another tab cannot file content under the wrong brand. `BrandForms` keeps such forms, and what was generated in them, when the page refreshes for the other brand, and says so. AI output is filed by its stored generation, not by what the browser says.
 - Existing content is edited with its own brand, whichever is selected, and never moves. Its page shows whose it is. Copies stay with the brand.
 - An idea of one brand cannot be used for another brand's content. Ideas without a brand can be used for any.
 - Lists and the dashboard show the selected brand's content. "No brand" shows content without one, which includes everything made earlier. Videos and the generation history are for the whole workspace; the history names the brand.

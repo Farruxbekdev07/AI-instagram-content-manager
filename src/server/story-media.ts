@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { and, count, eq, inArray, sql } from "drizzle-orm";
 import { MEDIA_TYPES, type MediaType, type SceneMedia } from "@/features/stories/media-types";
+import { storageLimit } from "./billing/credits";
 import { getDb } from "./db/client";
 import { storyEpisodes, storyMedia, type StoryScene } from "./db/schema";
 import { outputFailure, putGeneratedVideo } from "./generated-video";
@@ -11,7 +12,9 @@ import { matchesVideoSignature } from "./video-format";
 import { imageType } from "./video-inputs";
 import { createPresignedObjectUrl, getObjectStorageConfig } from "./video-storage";
 
-export const STORY_MEDIA_LIMIT_BYTES = 1024 ** 3;
+/** While billing is off; otherwise the plan decides. */
+const STORY_MEDIA_LIMIT_BYTES = 1024 ** 3;
+const mediaLimit = (workspaceId: string) => storageLimit(workspaceId, "sceneFiles", STORY_MEDIA_LIMIT_BYTES);
 const SIGNATURE_BYTES = 12;
 
 const inWorkspace = (workspaceId: string, mediaId: string) => and(eq(storyMedia.workspaceId, workspaceId), eq(storyMedia.id, mediaId));
@@ -37,10 +40,11 @@ export async function prepareStoryMedia({ workspaceId, episodeId, type, sizeByte
   const storageKey = `workspaces/${workspaceId}/story-media/${id}.${extension}`;
   // Signed first, so a storage problem leaves no row behind.
   const uploadUrl = createPresignedObjectUrl(getObjectStorageConfig(), { key: storageKey, method: "PUT", contentType: type, contentLength: sizeBytes, ifNoneMatch: true, expiresSeconds: 300 });
+  const limit = await mediaLimit(workspaceId);
   const reserve = () => getDb().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`story-media:${workspaceId}`}, 0))`);
     const [stored] = await tx.select({ bytes: sql<string>`coalesce(sum(${storyMedia.sizeBytes}), 0)` }).from(storyMedia).where(eq(storyMedia.workspaceId, workspaceId));
-    if (Number(stored.bytes) + sizeBytes > STORY_MEDIA_LIMIT_BYTES) return false;
+    if (Number(stored.bytes) + sizeBytes > limit) return false;
     await tx.insert(storyMedia).values({ id, workspaceId, episodeId, kind, storageKey, contentType: type, sizeBytes });
     return true;
   });
@@ -70,7 +74,7 @@ export async function completeStoryMedia(workspaceId: string, mediaId: string): 
 
 export async function isStoryMediaFull(workspaceId: string): Promise<boolean> {
   const [stored] = await getDb().select({ bytes: sql<string>`coalesce(sum(${storyMedia.sizeBytes}), 0)` }).from(storyMedia).where(eq(storyMedia.workspaceId, workspaceId));
-  return Number(stored.bytes) >= STORY_MEDIA_LIMIT_BYTES;
+  return Number(stored.bytes) >= (await mediaLimit(workspaceId));
 }
 
 const episodeOf = (workspaceId: string, episodeId: string) => and(eq(storyEpisodes.workspaceId, workspaceId), eq(storyEpisodes.id, episodeId));

@@ -1,9 +1,10 @@
 # Session handoff
 
-Updated 2027-01-02, 07:10 UTC. Marks: **[now]** checked while writing, **[earlier]** checked live before, **[user]** reported by the user, **[unverified]** not checked.
+Updated 2027-01-02, 12:30 UTC. Marks: **[now]** checked while writing, **[earlier]** checked live before, **[user]** reported by the user, **[unverified]** not checked.
 Re-check anything that can change (deploys, provider state, prices) before relying on it.
 
 **In short**
+- New: **plans, subscriptions and customer credits** ([BILLING](BILLING.md)), off until `BILLING_ENABLED=true`. Tested locally; not deployed, migration `0009` not applied.
 - All planned MVP features exist in code. What is left is mostly checking them with real services and preparing the launch.
 - **Staging runs `5d940c8`** [now], deployed by the user on 2027-01-02. Music, trimming, and script and `.srt` export work there. Railway stays on the Free plan, so keep pushing once per finished piece; [LOCAL_TESTING](LOCAL_TESTING.md) lists what is still unchecked.
 - Trigger.dev tasks deploy with every push and are up to date at `5231b92` [now]. The website and the worker can therefore be different versions: keep job inputs compatible both ways.
@@ -28,8 +29,8 @@ AI Instagram Video Studio for creators in Uzbekistan and Central Asia: idea → 
 Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMITS.md), [DATABASE_SCHEMA](DATABASE_SCHEMA.md), [ROADMAP](ROADMAP.md), [PUBLISHING](PUBLISHING.md).
 
 ## 2. Git state [now]
-- Branch `feat/mvp-foundation`. Latest code commit: `5d940c8`; its CI and Trigger.dev deploy succeeded. Only documents changed after it.
-- 43 commits ahead of `origin/main`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own. No open PR, stash or extra worktree.
+- Branch `feat/mvp-foundation`. Latest code commit: "feat: add plans, subscriptions and customer credits", after `0bb5a28`.
+- 44 commits ahead of `origin/main`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own. No open PR, stash or extra worktree.
 - **Uncommitted, all to be left alone:**
   - `.env.example`: one blank line added (the user's).
   - `.claude/`, `.mcp.json`, `CLAUDE.md`: untracked Trigger.dev agent setup (the user's).
@@ -51,7 +52,8 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | Scene clips from the storyboard | Done against mocks | Never run for real |
 | fal.ai video generation | Done against mocks | **Never run for real**; a real attempt got 403 from fal, testing postponed until funded |
 | Connect Instagram, Publish Now | Done against a fake Instagram | Never run; needs `0008` and a Meta app |
-| Copilot, AutoPilot, scheduling, analytics, payments | Not built | – |
+| Plans, credits, limits, `/admin/billing` | Done, local PostgreSQL | Not deployed; needs `0009` |
+| Copilot, AutoPilot, scheduling, analytics, online payments | Not built | – |
 | Generated voice-over (Gemini TTS) | Done against mocks | Hidden until its price is set; never run |
 | Background music in Reels | Done, real FFmpeg locally | Works at "Loud": a 4-second tone repeated to the end, 10 dB quieter under the voice, and the choice was remembered (2027-01-02). Soft and Medium, and real music: [unverified] |
 | Trim a video, save it as MP4 | Done, real FFmpeg locally | Works: 2.5 to 6.0 s of a silent Reel, frames match (2027-01-02). Sound, MOV and WebM: [unverified] |
@@ -71,6 +73,7 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | `5d940c8` | Server errors to Sentry, no SDK and no new dependency | Mocks, and the built site against a local fake Sentry |
 
 Decisions to keep:
+- Customer credits and our provider costs are two separate ledgers; a failed generation is refunded to the customer whatever it cost us.
 - Error monitoring sends a fixed list of fields ([ARCHITECTURE](ARCHITECTURE.md#operations)), never messages, URLs, or user, workspace or file IDs. The official SDK was left out because it collects much more by default.
 - Publishing: the one request that makes a post public is claimed in the database and never repeated. An unclear answer is looked up, then shown as `outcome_unknown`.
 - Trimming needs no job table: a `video_assets` row with status `processing` is the job.
@@ -83,11 +86,12 @@ Decisions to keep:
 - Browser uploads go straight to private storage with 5-minute signed URLs, exact length and `If-None-Match: *`.
 
 ## 5. Database
-Nine migrations, `0000` to `0008`; `db:check` passes [now]. 21 tables:
+Ten migrations, `0000` to `0009`; `db:check` passes [now]. 26 tables:
 - Identity: `users`, `workspaces`, `workspace_members`, `creator_profiles`, `account_deletions`
 - Content: `content_ideas`, `content_drafts`, `draft_revisions`, `story_series`, `story_episodes`
 - Media: `video_assets`, `story_media`, `reel_renders`
 - Publishing (`0008`, not applied yet): `social_accounts`, `publications`, `publication_events`
+- Billing (`0009`, not applied yet): `subscriptions`, `credit_accounts`, `credit_ledger`, `credit_charges`, `billing_events`
 - Operations: `generation_runs`, `generation_jobs`, `ai_usage`, `ai_usage_units`, `rate_limit_counters`
 
 **Staging:** the features that need `0006` and `0007` work there [earlier]; the journal table itself was not read. **Production database:** state unknown; do not touch.
@@ -117,7 +121,7 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - Private bucket through the S3 API. In production mode uploads also need `VIDEO_UPLOADS_ENABLED=true`; they work on staging.
 - **CORS is correct for the staging origin** [now]: preflight returns 204, methods `GET, PUT, HEAD`, headers `content-type, if-none-match`. Any other origin (production domain, localhost) needs its own rule.
 - `S3_ENDPOINT` probably already ends with the bucket name, so object paths contain it twice. Harmless; changing it would orphan existing files.
-- Limits: 5 GB of videos and 1 GB of scene files per workspace; pictures and audio 15 MB, clips 60 MB.
+- Limits: 5 GB of videos and 1 GB of scene files per workspace while billing is off, otherwise by plan; pictures and audio 15 MB, clips 60 MB.
 - `npm run storage:verify` tests the real bucket using `.env.local`. It is skipped in the normal suite and was not run in this session.
 
 ## 9. FFmpeg and Reel rendering
@@ -127,7 +131,7 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - Local: FFmpeg is not in the project. A temporary copy is in `%TEMP%\claude\s\294998746722\scratchpad\ff` and a temporary PostgreSQL 16 (port 5499, databases `t1` to `t3`, stopped) in `...\scratchpad\pg`. Both may disappear. Start and stop it with `node_modules/@embedded-postgres/windows-x64/native/bin/pg_ctl.exe -D data -o "-p 5499" -l log.txt -w start` (`-m fast stop`) inside `pg`, with its output redirected, or the shell hangs. Then set `TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5499/t1` and both FFmpeg variables.
 
 ## 10. Bugs, test status, unfinished work
-**Checks on the Sentry commit, before pushing:** 446 tests passed, 3 skipped (real bucket), 0 failed; lint, typecheck, build and `db:check` clean [now].
+**Checks on the billing commit, before pushing:** 492 tests passed, 3 skipped (real bucket), 0 failed; lint, typecheck, build and `db:check` clean [now].
 
 **Voice-over controls on staging:** missing on 2027-01-01, visible since the deployment of 2027-01-02, so the price, key and worker settings are seen by the website. No voice-over was generated.
 
@@ -155,6 +159,7 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - **Text AI:** `AI_PROVIDER`, `AI_MODEL`, `AI_FALLBACK_MODEL`, `GEMINI_API_KEY`, `AI_GENERATION_DEADLINE_MS`
 - **Budgets, required outside development:** `AI_GLOBAL_DAILY_BUDGET_USD`, `AI_GLOBAL_MONTHLY_BUDGET_USD`, `AI_WORKSPACE_DAILY_BUDGET_USD`, `AI_WORKSPACE_MONTHLY_BUDGET_USD`, `AI_MODEL_PRICES`
 - **Optional limits with defaults:** `AI_DAILY_GENERATION_LIMIT`, `AI_MAX_CONCURRENT_GENERATIONS`, `AI_MAX_CONCURRENT_PER_WORKSPACE`, `AI_MAX_ACTIVE_JOBS`, `AI_MAX_ACTIVE_JOBS_PER_WORKSPACE`, `AI_DAILY_JOB_LIMIT`, `AI_DAILY_VOICE_LIMIT`, `AI_CIRCUIT_FAILURES`, `AI_CIRCUIT_COOLDOWN_MS`, `REEL_DAILY_LIMIT`
+- **Billing (website only, optional):** `BILLING_ENABLED`, `BILLING_ADMIN_USER_IDS`, `BILLING_CONFIG`
 - **Storage:** `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `VIDEO_UPLOADS_ENABLED`
 - **Trigger.dev:** `TRIGGER_SECRET_KEY` (web), `TRIGGER_PROJECT_REF` (deploy)
 - **fal.ai:** `FAL_KEY`, `FAL_VIDEO_MODEL`, `FAL_VIDEO_IMAGE_MODEL`, `FAL_VIDEO_DURATIONS`, `FAL_VIDEO_RESOLUTIONS`, `FAL_VIDEO_ASPECT_RATIOS`
@@ -166,11 +171,12 @@ The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets an
 
 ## 12. Next steps, in order
 **Can be done now, locally**
-1. Small open items: regenerate one section of a draft; provider webhooks and invoice reconciliation ([ROADMAP](ROADMAP.md)).
+1. Payments: prices, orders, checkout and a webhook behind `PaymentProvider`, tested against a fake provider ([BILLING](BILLING.md#adding-a-payment-provider)).
+2. Small open items: regenerate one section of a draft; provider webhooks and invoice reconciliation ([ROADMAP](ROADMAP.md)).
 
 **Only the user can do**
 1. Look in Sentry for `unhandled_request_error` (`TypeError`, 2027-01-02 05:51 UTC). If it is missing, check `SENTRY_DSN` in the staging environment. Deployments work again when started by hand; choose the long-term host before launch.
-2. Apply migration `0008` (adds tables only; safe with the old build).
+2. Apply migrations `0008` and `0009` (they add tables only; safe with the old build). Then decide the plan contents and prices, and follow [BILLING](BILLING.md#turning-it-on).
 3. Create the Meta app and follow [PUBLISHING](PUBLISHING.md#setting-it-up). The owner's own account needs no review; other people's accounts need review and business verification.
 4. Check `AI_MODEL_PRICES` in Railway and Trigger.dev against the 2027 prices, and set `GEMINI_API_KEY` and the voice price in Trigger.dev ([OPERATIONS_LIMITS](OPERATIONS_LIMITS.md)).
 5. Legal review of the privacy policy and terms.

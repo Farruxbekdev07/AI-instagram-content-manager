@@ -4,6 +4,8 @@ import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "./schema";
 
 type Database = PostgresJsDatabase<typeof schema>;
+/** Inside a transaction use only this: production has one connection, so `getDb()` there would wait forever. */
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type DatabaseCache = typeof globalThis & { __aiInstagramSql?: ReturnType<typeof postgres> };
 
 export function getDb(): Database {

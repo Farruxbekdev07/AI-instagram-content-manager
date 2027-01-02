@@ -18,7 +18,7 @@ All work runs inside a request.
 ## Target: focused MVP, universal architecture
 The MVP is one workflow ([PRD.md](PRD.md)): idea, script, storyboard, video generation, upload/edit, export and optional publishing. Manual, Copilot and AutoPilot map to the publishing modes `manual`, `approval` and `automatic`.
 
-The seams that allow later expansion already exist and are the only ones kept: provider adapters and a model registry for AI, the job runner for long work, the publisher adapter with its authorization gate, and the declarative agent registry. New platforms or agents plug into these when a feature needs them. No multi-agent runtime, catalog or wallet is built.
+The seams that allow later expansion already exist and are the only ones kept: provider adapters and a model registry for AI, the job runner for long work, the publisher adapter with its authorization gate, and the declarative agent registry. New platforms or agents plug into these when a feature needs them. No multi-agent runtime, catalog or payment integration is built. Plans and customer credits are described in [BILLING](BILLING.md).
 
 ## Boundaries
 - UI never calls AI vendors or Meta directly.
@@ -123,7 +123,7 @@ For generations that finish later (image, video, audio, avatar). Text generation
 The `generation_jobs` row is the record; the runner can be replayed against it.
 - **Duplicates:** one job per workspace and idempotency key; one ledger row per job; a lease so one run works on a job; a global Trigger.dev idempotency key per dispatch.
 - **Starting once:** `start_requested_at` is written before the provider is called. Unless the adapter declares `idempotentStart`, a start with an unknown outcome is never repeated: the job fails as `start_outcome_unknown:<cause>`.
-- **Billing:** the maximum cost is reserved before dispatch. The final status and billing decision are stored in one update, then applied to the ledger, which ignores repeats. Never called: released. Measured: billed. Unknown: the reservation stays.
+- **Our cost:** the maximum cost is reserved before dispatch. The final status and billing decision are stored in one update, then applied to the ledger, which ignores repeats. Never called: released. Measured: billed. Unknown: the reservation stays. The customer's credits are settled at the same point, by separate rules ([BILLING](BILLING.md)).
 - **Retries:** up to 5 attempts, exponential backoff from 2 to 60 seconds. A job expires 60 minutes after creation. Active jobs are capped per workspace and per provider, and each workspace has a daily limit per kind (`AI_DAILY_JOB_LIMIT`, default 10; `AI_DAILY_VOICE_LIMIT` for voice-overs, default 60).
 - **Cancellation:** immediate if the provider was never called; otherwise the run notices at its next status check. An abandoned or expired job also asks the provider to cancel.
 - **Safety net:** a scheduled task every 5 minutes settles finished jobs, expires old ones and re-dispatches stranded ones (at most 5 times).

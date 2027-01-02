@@ -3,6 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { logger } from "../logger";
 import type { CallUsage } from "../ai/core/types";
 import { reservationId, settleUsage } from "../ai/spending";
+import { settleCredits } from "../billing/credits";
 import { getDb } from "../db/client";
 import { generationJobs } from "../db/schema";
 import { removeInputImage } from "../video-inputs";
@@ -23,12 +24,20 @@ export async function findJob(workspaceId: string, jobId: string): Promise<Job |
 }
 
 /**
- * Applies a finished job's billing decision. The ledger ignores a second
- * settlement, so this is safe to call any number of times.
+ * Customers pay for a result, or for one they stopped after the provider began
+ * to bill it. A failure is never their cost, whatever it cost us.
+ */
+const isChargeable = (job: Job) => job.status === "succeeded"
+  || (job.status === "canceled" && job.cancelRequestedAt !== null && (job.finalUsage as CallUsage).kind !== "none");
+
+/**
+ * Applies a finished job's billing decision, to our costs and to the customer's credits.
+ * Both ignore a second settlement, so this is safe to call any number of times.
  */
 export async function settleJob(job: Job): Promise<void> {
   if (isActive(job) || !job.finalUsage) return;
   await settleUsage({ workspaceId: job.workspaceId, id: jobReservationId(job), usage: job.finalUsage as CallUsage });
+  await settleCredits({ workspaceId: job.workspaceId, reference: job.id, charge: isChargeable(job) });
   await getDb().update(generationJobs).set({ settledAt: new Date() }).where(owned(job.workspaceId, job.id));
 }
 

@@ -64,6 +64,13 @@
       "when": 1798812880728,
       "tag": "0008_instagram_publishing",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798873528991,
+      "tag": "0009_plans_and_credits",
+      "breakpoints": true
     }
   ]
 }

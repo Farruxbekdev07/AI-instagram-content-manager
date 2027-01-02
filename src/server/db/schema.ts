@@ -565,6 +565,122 @@ export const publicationEvents = pgTable(
   (table) => [index("publication_events_publication_idx").on(table.publicationId, table.createdAt)],
 );
 
+/**
+ * A paid plan of a workspace. No open row means the Free plan. A row is open until
+ * it is `expired`; `canceled` keeps the plan until the period ends.
+ */
+export const subscriptions = pgTable(
+  "subscriptions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    planId: text("plan_id").notNull(),
+    status: text("status").$type<"active" | "past_due" | "canceled" | "expired">().notNull().default("active"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    /** Length so far. The end is always counted from the start, so month ends do not drift. */
+    months: integer("months").notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    /** "manual", or the payment provider that owns it. */
+    provider: text("provider").notNull().default("manual"),
+    providerReference: text("provider_reference"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("subscriptions_open_workspace_uq").on(table.workspaceId).where(sql`${table.status} <> 'expired'`),
+    index("subscriptions_workspace_created_idx").on(table.workspaceId, table.createdAt),
+    check("subscriptions_status_valid", sql`${table.status} in ('active', 'past_due', 'canceled', 'expired')`),
+    check("subscriptions_period_valid", sql`${table.months} > 0 and ${table.endsAt} >= ${table.startedAt}`),
+  ],
+);
+
+/** What a workspace can spend now. Locked for every change; `credit_ledger` explains each one. */
+export const creditAccounts = pgTable(
+  "credit_accounts",
+  {
+    workspaceId: uuid("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+    /** Monthly credits of the plan; what is left is lost when the month ends. */
+    allowance: integer("allowance").notNull().default(0),
+    allowanceTotal: integer("allowance_total").notNull().default(0),
+    /** Credits given or bought separately; they do not expire. */
+    extra: integer("extra").notNull().default(0),
+    /** The month the allowance belongs to; empty before the first one. */
+    periodKey: text("period_key").notNull().default(""),
+    periodStart: timestamp("period_start", { withTimezone: true }),
+    subscriptionId: uuid("subscription_id"),
+    updatedAt: updatedAt(),
+  },
+  (table) => [check("credit_accounts_nonnegative", sql`${table.allowance} >= 0 and ${table.allowanceTotal} >= 0 and ${table.extra} >= 0`)],
+);
+
+/** Append-only. The sums of the two change columns are the balances of the account. */
+export const creditLedger = pgTable(
+  "credit_ledger",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    type: text("type").$type<"allowance" | "allowance_expired" | "plan_change" | "hold" | "refund" | "adjustment">().notNull(),
+    /** Names the one thing that caused this entry, so it cannot be written twice. */
+    entryKey: text("entry_key").notNull(),
+    allowanceChange: integer("allowance_change").notNull(),
+    extraChange: integer("extra_change").notNull(),
+    balanceAfter: integer("balance_after").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (table) => [
+    uniqueIndex("credit_ledger_workspace_key_uq").on(table.workspaceId, table.entryKey),
+    index("credit_ledger_workspace_created_idx").on(table.workspaceId, table.createdAt),
+    check("credit_ledger_changes", sql`(${table.allowanceChange} <> 0 or ${table.extraChange} <> 0) and ${table.balanceAfter} >= 0`),
+  ],
+);
+
+/** What one generation costs the customer. What it costs us is in `ai_usage`. */
+export const creditCharges = pgTable(
+  "credit_charges",
+  {
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    /** The `generation_runs` or `generation_jobs` row. */
+    reference: uuid("reference").notNull(),
+    kind: text("kind").$type<"text" | "voice" | "video">().notNull(),
+    status: text("status").$type<"held" | "charged" | "refunded">().notNull().default("held"),
+    fromAllowance: integer("from_allowance").notNull(),
+    fromExtra: integer("from_extra").notNull(),
+    periodKey: text("period_key").notNull(),
+    createdAt: createdAt(),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.reference], name: "credit_charges_pk" }),
+    index("credit_charges_period_idx").on(table.workspaceId, table.periodKey, table.kind),
+    check("credit_charges_valid", sql`${table.status} in ('held', 'charged', 'refunded') and ${table.kind} in ('text', 'voice', 'video') and ${table.fromAllowance} >= 0 and ${table.fromExtra} >= 0`),
+  ],
+);
+
+/** Append-only audit of plan and balance decisions: who, what, why. */
+export const billingEvents = pgTable(
+  "billing_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    action: text("action").notNull(),
+    /** "user:<id>", "provider:<name>" or "system". */
+    actor: text("actor").notNull(),
+    reason: text("reason").notNull(),
+    /** What was asked for; a repeated key must ask for the same. */
+    request: jsonb("request").$type<Record<string, unknown>>().notNull(),
+    before: jsonb("before").$type<Record<string, unknown>>().notNull(),
+    after: jsonb("after").$type<Record<string, unknown>>().notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (table) => [
+    uniqueIndex("billing_events_workspace_key_uq").on(table.workspaceId, table.idempotencyKey),
+    index("billing_events_workspace_created_idx").on(table.workspaceId, table.createdAt),
+  ],
+);
+
+export type Subscription = typeof subscriptions.$inferSelect;
+export type CreditAccount = typeof creditAccounts.$inferSelect;
 export type SocialAccount = typeof socialAccounts.$inferSelect;
 export type Publication = typeof publications.$inferSelect;
 export type StoryMedia = typeof storyMedia.$inferSelect;

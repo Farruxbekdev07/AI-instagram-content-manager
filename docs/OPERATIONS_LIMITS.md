@@ -2,6 +2,8 @@
 
 Set these as Railway variables on the web service. Variables marked **T** must also be set, with the same values, in the Trigger.dev environment once jobs are used. A change needs a restart.
 
+These limits protect the operator. What a customer's plan allows is separate and comes on top: see [BILLING](BILLING.md).
+
 ## Before opening a public beta
 1. Apply all migrations (`npm run db:migrate`). Without `0002` there is no usage ledger, and generation is refused while any budget is set.
 2. Set all four budgets and `AI_MODEL_PRICES` (see Money). Without them generation is refused.

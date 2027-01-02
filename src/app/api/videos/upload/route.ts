@@ -120,7 +120,7 @@ export async function POST(request: Request) {
         );
       }
       if (outcome === "storage_full") {
-        return NextResponse.json({ error: "This upload would exceed your workspace's 5 GB video storage limit." }, { status: 409 });
+        return NextResponse.json({ error: "This upload would exceed your workspace's video storage limit." }, { status: 409 });
       }
       return NextResponse.json({ assetId: id, uploadUrl });
     }

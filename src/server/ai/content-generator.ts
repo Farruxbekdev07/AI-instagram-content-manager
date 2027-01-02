@@ -1,9 +1,11 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import { and, count, eq, gte, ne, sql } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
 import { generationRuns } from "@/server/db/schema";
 import { failStaleRuns } from "@/server/generation-repository";
+import { holdCredits, settleTextCredits } from "@/server/billing/credits";
 import { ATTEMPT_WINDOW_MS, IN_FLIGHT_WINDOW_MS, MAX_ATTEMPTS_PER_DAY, MAX_ATTEMPTS_PER_WINDOW } from "./generation-limits";
 import { operationalLimit } from "./operational-limits";
 import { AiBudgetError, createUsageMeter } from "./spending";
@@ -71,11 +73,14 @@ async function startRun(workspaceId: string, taskType: TaskType, prompt: { versi
     const inFlight = and(eq(generationRuns.status, "running"), gte(generationRuns.createdAt, new Date(Date.now() - IN_FLIGHT_WINDOW_MS)));
     const [own] = await tx.select({ total: count() }).from(generationRuns).where(and(eq(generationRuns.workspaceId, workspaceId), inFlight));
     if (own.total >= operationalLimit("AI_MAX_CONCURRENT_PER_WORKSPACE")) throw new AiBusyError("workspace");
+    // Before the lock all workspaces share, which is held as briefly as possible.
+    const id = randomUUID();
+    await holdCredits(tx, { workspaceId, reference: id, kind: "text" });
     // Always taken after the workspace lock, so the two cannot deadlock.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('ai:concurrency', 0))`);
     const [all] = await tx.select({ total: count() }).from(generationRuns).where(inFlight);
     if (all.total >= operationalLimit("AI_MAX_CONCURRENT_GENERATIONS")) throw new AiBusyError("global");
-    const [run] = await tx.insert(generationRuns).values({ workspaceId, taskType, provider: plan.models[0].provider, model: plan.models[0].modelId, promptVersion: prompt.version, outputSchemaVersion: prompt.outputSchemaVersion, status: "running", metadata: { correlationId, requestKey } }).returning({ id: generationRuns.id });
+    const [run] = await tx.insert(generationRuns).values({ id, workspaceId, taskType, provider: plan.models[0].provider, model: plan.models[0].modelId, promptVersion: prompt.version, outputSchemaVersion: prompt.outputSchemaVersion, status: "running", metadata: { correlationId, requestKey } }).returning({ id: generationRuns.id });
     return run.id;
   });
 }
@@ -108,6 +113,7 @@ async function finishRun(run: { workspaceId: string; runId: string; correlationI
     eq(generationRuns.id, run.runId),
     eq(generationRuns.status, "running"),
   ));
+  await settleTextCredits(run.workspaceId);
 }
 
 /** The one path every generation takes: plan, admit, call, record. */

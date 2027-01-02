@@ -1,5 +1,6 @@
 import "server-only";
 import { and, count, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { storageLimit } from "./billing/credits";
 import { getDb } from "./db/client";
 import { videoAssets } from "./db/schema";
 
@@ -12,7 +13,9 @@ export function isAwaitingRemoval(asset: { status: string; processingError: stri
   return asset.status === "failed" && removalMarkers.includes(asset.processingError ?? "");
 }
 
+/** While billing is off; otherwise the plan decides. */
 export const WORKSPACE_STORAGE_LIMIT_BYTES = 5 * 1024 ** 3;
+export const videoStorageLimit = (workspaceId: string) => storageLimit(workspaceId, "videos", WORKSPACE_STORAGE_LIMIT_BYTES);
 const uploadWindowMs = 10 * 60 * 1000;
 const maxUploadsPerWindow = 10;
 export const UPLOAD_RETRY_AFTER_SECONDS = uploadWindowMs / 1000;
@@ -22,7 +25,8 @@ const maxStoredSize = 2_147_483_647; // size_bytes is a PostgreSQL integer
  * Creates the pending row that reserves quota for an upload. Every row counts,
  * whatever its status, until its object is deleted and the row removed.
  */
-export function reserveVideoUpload(values: { id: string; workspaceId: string; storageKey: string; originalFileName: string; contentType: string; sizeBytes: number }) {
+export async function reserveVideoUpload(values: { id: string; workspaceId: string; storageKey: string; originalFileName: string; contentType: string; sizeBytes: number }) {
+  const limit = await videoStorageLimit(values.workspaceId);
   return getDb().transaction(async (tx) => {
     // A transaction-scoped advisory lock makes both limits atomic across
     // concurrent serverless requests for the same workspace.
@@ -37,7 +41,7 @@ export function reserveVideoUpload(values: { id: string; workspaceId: string; st
       .select({ bytes: sql<string>`coalesce(sum(${videoAssets.sizeBytes}), 0)` })
       .from(videoAssets)
       .where(eq(videoAssets.workspaceId, values.workspaceId));
-    if (Number(stored.bytes) + values.sizeBytes > WORKSPACE_STORAGE_LIMIT_BYTES) return "storage_full" as const;
+    if (Number(stored.bytes) + values.sizeBytes > limit) return "storage_full" as const;
 
     await tx.insert(videoAssets).values({ ...values, status: "pending" });
     return "reserved" as const;
@@ -159,5 +163,5 @@ export async function saveVideoPost(workspaceId: string, assetId: string, post: 
 
 export async function isVideoStorageFull(workspaceId: string): Promise<boolean> {
   const [stored] = await getDb().select({ bytes: sql<string>`coalesce(sum(${videoAssets.sizeBytes}), 0)` }).from(videoAssets).where(eq(videoAssets.workspaceId, workspaceId));
-  return Number(stored.bytes) >= WORKSPACE_STORAGE_LIMIT_BYTES;
+  return Number(stored.bytes) >= (await videoStorageLimit(workspaceId));
 }

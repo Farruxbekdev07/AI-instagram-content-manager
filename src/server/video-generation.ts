@@ -8,6 +8,7 @@ import { isMissingTable } from "./db/errors";
 import { generationJobs } from "./db/schema";
 import { enqueueGeneration, JobError, type JobDeps } from "./jobs/service";
 import { triggerQueue } from "./jobs/queue";
+import { PlanLimitError } from "./billing/config";
 import { logger } from "./logger";
 import { isStoryMediaFull } from "./story-media";
 import { consumeRateLimit } from "./rate-limit";
@@ -109,7 +110,7 @@ export async function startVideoGeneration(request: VideoRequest, deps: JobDeps 
 
 /** What to tell the user when a request could not start. Unexpected problems go to the log. */
 export function videoRequestFailure(error: unknown, context: { correlationId: string; workspaceId: string }): string {
-  if (error instanceof VideoRequestError || error instanceof JobError) return error.message;
+  if (error instanceof VideoRequestError || error instanceof JobError || error instanceof PlanLimitError) return error.message;
   if (error instanceof AiBudgetError) return error.reason === "workspace_exhausted" ? "Your workspace reached its AI spending limit. Try again later. Nothing was charged." : "Video generation is temporarily unavailable. You were not charged.";
   logger.error("video_generation_request_failed", error, context);
   return `Video generation could not start. Reference: ${context.correlationId}.`;

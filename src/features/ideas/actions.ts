@@ -11,6 +11,7 @@ import { resolveWorkspaceContext } from "@/server/workspace-context";
 import { AiBusyError, AiDuplicateRequestError, AiQuotaError, AiRateLimitError, generateIdeas } from "@/server/ai/content-generator";
 import { AiProviderError } from "@/server/ai/providers/gemini";
 import { AiBudgetError } from "@/server/ai/spending";
+import { PlanLimitError } from "@/server/billing/config";
 import { consumeRateLimit, RATE_LIMITED_MESSAGE } from "@/server/rate-limit";
 import { logger } from "@/server/logger";
 import { contentIdeas, creatorProfiles, generationRuns } from "@/server/db/schema";
@@ -80,6 +81,7 @@ export async function generateIdeasAction(_previous: FormActionState, formData: 
     return { status: "success", message: `Generated ${result.ideas.length} ideas. Save the ones you want to keep.`, data: { runId: result.runId, ideas: result.ideas } };
   } catch (error) {
     if (error instanceof AiQuotaError) return { status: "error", message: "Your workspace reached its daily AI limit. Try again later." };
+    if (error instanceof PlanLimitError) return { status: "error", message: error.message };
     if (error instanceof AiRateLimitError) return { status: "error", message: "Too many attempts. Wait a few minutes and try again." };
     if (error instanceof AiBusyError) return { status: "error", message: error.scope === "workspace" ? "Your earlier generations are still running. Wait for one to finish." : "AI is busy right now. Try again in a few seconds." };
     if (error instanceof AiBudgetError) return { status: "error", message: error.reason === "workspace_exhausted" ? "Your workspace reached its AI spending limit. Try again later. Nothing was charged." : "AI generation is temporarily unavailable. Please try again later. You were not charged." };

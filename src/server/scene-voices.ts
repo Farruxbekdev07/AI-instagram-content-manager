@@ -4,6 +4,7 @@ import { AiBudgetError, hasUnitPrice } from "./ai/spending";
 import { planRoute } from "./ai/routing";
 import { triggerQueue } from "./jobs/queue";
 import { enqueueGeneration, JobError, type JobDeps } from "./jobs/service";
+import { PlanLimitError } from "./billing/config";
 import { logger } from "./logger";
 import { consumeRateLimit } from "./rate-limit";
 import { listSceneJobs, nextSceneJob, type IdentifiedScene, type SceneClipView } from "./scene-clips";
@@ -41,7 +42,7 @@ export async function startSceneVoice({ workspaceId, episodeId, sceneId, scene }
 }
 
 export function voiceRequestFailure(error: unknown, context: { correlationId: string; workspaceId: string }): string {
-  if (error instanceof VideoRequestError || error instanceof JobError) return error.message;
+  if (error instanceof VideoRequestError || error instanceof JobError || error instanceof PlanLimitError) return error.message;
   if (error instanceof AiBudgetError) return error.reason === "workspace_exhausted" ? "Your workspace reached its AI spending limit. Try again later. Nothing was charged." : "Voice-over generation is temporarily unavailable. You were not charged.";
   logger.error("voice_generation_request_failed", error, context);
   return `The voice-over could not start. Reference: ${context.correlationId}.`;

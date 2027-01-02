@@ -13,6 +13,7 @@ import { eq, and } from "drizzle-orm";
 import { AiBusyError, AiDuplicateRequestError, AiQuotaError, AiRateLimitError, generateContent, type ContentFormat } from "@/server/ai/content-generator";
 import { AiProviderError } from "@/server/ai/providers/gemini";
 import { AiBudgetError } from "@/server/ai/spending";
+import { PlanLimitError } from "@/server/billing/config";
 import { logger } from "@/server/logger";
 import { consumeRateLimit, RATE_LIMITED_MESSAGE } from "@/server/rate-limit";
 
@@ -82,6 +83,7 @@ export async function generateContentAction(_previous: FormActionState, formData
     return { status: "success", message: "Content generated. Edit it below before saving.", data: { text: result.text, runId: result.runId, format: parsed.data.format, sourceIdeaId: parsed.data.sourceIdeaId } };
   } catch (error) {
     if (error instanceof AiQuotaError) return { status: "error", message: "Your workspace reached its daily AI limit. Try again later." };
+    if (error instanceof PlanLimitError) return { status: "error", message: error.message };
     if (error instanceof AiRateLimitError) return { status: "error", message: "Too many attempts. Wait a few minutes and try again." };
     if (error instanceof AiBusyError) return { status: "error", message: error.scope === "workspace" ? "Your earlier generations are still running. Wait for one to finish." : "AI is busy right now. Try again in a few seconds." };
     if (error instanceof AiBudgetError) return { status: "error", message: error.reason === "workspace_exhausted" ? "Your workspace reached its AI spending limit. Try again later. Nothing was charged." : "AI generation is temporarily unavailable. Please try again later. You were not charged." };

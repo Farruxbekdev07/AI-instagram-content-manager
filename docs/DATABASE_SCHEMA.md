@@ -39,7 +39,9 @@ Use UUID primary keys, UTC timestamps, and workspace ownership. The M1 source of
 
 The ledger tables have no foreign keys, so records survive an account purge. The migration only adds tables. Until it is applied the app runs without account deletion and write limits, and a configured AI budget blocks generation.
 
-Wallet, payment, catalog, provider, and job tables do not exist yet.
+`drizzle/0009_plans_and_credits.sql` adds **subscriptions**, **credit_accounts** (balance), **credit_ledger** (append-only), **credit_charges** (one per generation) and **billing_events** (audit); see [BILLING](BILLING.md). It only adds tables. They are deleted with their workspace. A partial unique index allows one open subscription per workspace. Until it is applied, leave `BILLING_ENABLED` unset.
+
+Payment and catalog tables do not exist yet.
 
 ## Data rules
 Scope all content repository operations to `workspace_id`; composite tenant-aware foreign keys prevent cross-workspace profile, idea, generation, and draft references. Draft edits append revisions and restoration creates a new revision. Social tokens are stored encrypted only. Workspace-owned tables have workspace-oriented indexes.

@@ -18,7 +18,7 @@ import { consumeRateLimit } from "./rate-limit";
 import { ReelError } from "./reels/format";
 import { download } from "./reels/service";
 import { trimVideo } from "./reels/trim";
-import { findVideoAsset, isAwaitingRemoval, isCompletedVideo, WORKSPACE_STORAGE_LIMIT_BYTES } from "./video-repository";
+import { findVideoAsset, isAwaitingRemoval, isCompletedVideo, videoStorageLimit } from "./video-repository";
 import { getVideoUploadStatus } from "./video-upload-status";
 
 /** After this an edit without a result is given up, so it cannot block the next one. */
@@ -51,13 +51,14 @@ export async function startVideoEdit({ workspaceId, assetId, trim }: { workspace
   await giveUpExpired(workspaceId);
 
   const id = randomUUID();
+  const limit = await videoStorageLimit(workspaceId);
   const { title, ...post } = readVideoPost(source.metadata);
   const reserved = await getDb().transaction(async (tx) => {
     // The same lock as uploads, so together they cannot exceed the quota.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${workspaceId}))`);
     const [stored] = await tx.select({ bytes: sql<string>`coalesce(sum(${videoAssets.sizeBytes}), 0)`, active: sql<string>`count(*) filter (where ${videoAssets.status} = 'processing')` }).from(videoAssets).where(eq(videoAssets.workspaceId, workspaceId));
     if (Number(stored.active)) return "busy" as const;
-    if (Number(stored.bytes) + source.sizeBytes > WORKSPACE_STORAGE_LIMIT_BYTES) return "full" as const;
+    if (Number(stored.bytes) + source.sizeBytes > limit) return "full" as const;
     await tx.insert(videoAssets).values({
       id, workspaceId, storageKey: `workspaces/${workspaceId}/videos/${id}.mp4`, originalFileName: `${source.originalFileName.replace(/\.\w{1,5}$/, "").slice(0, 160)}-trimmed.mp4`,
       contentType: "video/mp4", sizeBytes: Math.min(source.sizeBytes, MAX_GENERATED_VIDEO_BYTES), status: "processing",

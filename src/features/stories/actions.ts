@@ -9,6 +9,7 @@ import { AiBusyError, AiDuplicateRequestError, AiQuotaError, AiRateLimitError, g
 import { MAX_CHARACTERS, MAX_SCENES } from "@/server/ai/prompts/schemas";
 import { AiProviderError } from "@/server/ai/core/errors";
 import { AiBudgetError } from "@/server/ai/spending";
+import { PlanLimitError } from "@/server/billing/config";
 import { isMissingTable } from "@/server/db/errors";
 import { logger } from "@/server/logger";
 import { consumeRateLimit, RATE_LIMITED_MESSAGE } from "@/server/rate-limit";
@@ -27,6 +28,7 @@ const NOT_READY = "Story studio is not ready on this server yet (database update
 /** Never includes provider responses; `AiProviderError` messages are written by the adapter. */
 function generationFailure(failure: unknown, correlationId: string, workspaceId: string): FormActionState {
   if (failure instanceof AiQuotaError) return error("Your workspace reached its daily AI limit. Try again later.");
+  if (failure instanceof PlanLimitError) return error(failure.message);
   if (failure instanceof AiRateLimitError) return error("Too many attempts. Wait a few minutes and try again.");
   if (failure instanceof AiBusyError) return error(failure.scope === "workspace" ? "Your earlier generations are still running. Wait for one to finish." : "AI is busy right now. Try again in a few seconds.");
   if (failure instanceof AiBudgetError) return error(failure.reason === "workspace_exhausted" ? "Your workspace reached its AI spending limit. Try again later. Nothing was charged." : "AI generation is temporarily unavailable. You were not charged.");

@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { and, count, desc, eq, gt, inArray, isNotNull, notInArray, or, sql } from "drizzle-orm";
 import type { ProviderAdapter, TaskType } from "../ai/core/types";
@@ -7,6 +8,8 @@ import { ADAPTERS } from "../ai/providers";
 import { operationalLimit } from "../ai/operational-limits";
 import { planRoute, type ModelSelection } from "../ai/routing";
 import { AiBudgetError, createUsageMeter } from "../ai/spending";
+import { billingEnabled, type ChargeKind } from "../billing/config";
+import { holdCredits } from "../billing/credits";
 import { getDb } from "../db/client";
 import { aiUsage, generationJobs } from "../db/schema";
 import { logger } from "../logger";
@@ -14,6 +17,8 @@ import { triggerQueue, type JobQueue } from "./queue";
 import { ACTIVE, findJob, finishJob, isActive, jobReservationId, owned, settleJob, type Job } from "./store";
 
 export type JobKind = Extract<TaskType, "image_generation" | "video_generation" | "audio_generation" | "avatar_generation">;
+/** What customers pay for. Kinds without a price are refused while billing is on. */
+const CHARGES: Partial<Record<JobKind, ChargeKind>> = { audio_generation: "voice", video_generation: "video" };
 /** How far back provider failures count against new jobs. */
 export const PROVIDER_HEALTH_WINDOW_MS = 5 * 60_000;
 // Matches the stored category itself or the cause after "retries_exhausted:" and "start_outcome_unknown:".
@@ -98,7 +103,8 @@ export async function enqueueGeneration(
     throw new JobError("unavailable");
   }
   const operations = adapters[model.provider]?.operations;
-  if (!operations) throw new JobError("unavailable");
+  const chargeKind = CHARGES[kind];
+  if (!operations || (!chargeKind && billingEnabled())) throw new JobError("unavailable");
   // Stored as JSON, so compare it the way it will read back.
   const input: unknown = JSON.parse(JSON.stringify(operations.inputSchema.parse(request.input)));
 
@@ -114,6 +120,8 @@ export async function enqueueGeneration(
       or(notInArray(generationJobs.status, ["failed", "canceled"]), isNotNull(generationJobs.startRequestedAt)),
     ));
     if (today.total >= operationalLimit(kind === "audio_generation" ? "AI_DAILY_VOICE_LIMIT" : "AI_DAILY_JOB_LIMIT")) throw new JobError("daily_limit");
+    const id = randomUUID();
+    if (chargeKind) await holdCredits(tx, { workspaceId, reference: id, kind: chargeKind, videoSeconds: operations.maxUnits(model.modelId, input).videoSeconds });
     // Backpressure per provider across all workspaces. Expired jobs do not hold a place.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('ai-jobs:global', 0))`);
     const [queued] = await tx.select({ total: count() }).from(generationJobs)
@@ -128,7 +136,7 @@ export async function enqueueGeneration(
       if (recent.length === threshold && recent.every((job) => job.status === "failed" && OUTAGE_CATEGORY.test(job.errorCategory ?? ""))) throw new JobError("provider_unavailable");
     }
     const [inserted] = await tx.insert(generationJobs)
-      .values({ workspaceId, kind, provider: model.provider, model: model.modelId, idempotencyKey, correlationId, input, deadlineAt: new Date(Date.now() + JOB_DEADLINE_MS) })
+      .values({ id, workspaceId, kind, provider: model.provider, model: model.modelId, idempotencyKey, correlationId, input, deadlineAt: new Date(Date.now() + JOB_DEADLINE_MS) })
       .returning();
     return { job: inserted, created: true };
   });

@@ -18,7 +18,7 @@ All work runs inside a request.
 ## Target: focused MVP, universal architecture
 The MVP is one workflow ([PRD.md](PRD.md)): idea, script, storyboard, video generation, upload/edit, export and optional publishing. Manual, Copilot and AutoPilot map to the publishing modes `manual`, `approval` and `automatic`.
 
-The seams that allow later expansion already exist and are the only ones kept: provider adapters and a model registry for AI, the job runner for long work, the publisher adapter with its authorization gate, and the declarative agent registry. New platforms or agents plug into these when a feature needs them. No multi-agent runtime, catalog or payment integration is built. Plans and customer credits are described in [BILLING](BILLING.md).
+The seams that allow later expansion already exist and are the only ones kept: provider adapters and a model registry for AI, the job runner for long work, the publisher adapter with its authorization gate, and the declarative agent registry. New platforms or agents plug into these when a feature needs them. No multi-agent runtime, catalog or real payment integration is built. Plans, customer credits and orders are described in [BILLING](BILLING.md).
 
 ## Boundaries
 - UI never calls AI vendors or Meta directly.

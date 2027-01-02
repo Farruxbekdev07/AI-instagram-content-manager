@@ -41,7 +41,9 @@ The ledger tables have no foreign keys, so records survive an account purge. The
 
 `drizzle/0009_plans_and_credits.sql` adds **subscriptions**, **credit_accounts** (balance), **credit_ledger** (append-only), **credit_charges** (one per generation) and **billing_events** (audit); see [BILLING](BILLING.md). It only adds tables. They are deleted with their workspace. A partial unique index allows one open subscription per workspace. Until it is applied, leave `BILLING_ENABLED` unset.
 
-Payment and catalog tables do not exist yet.
+`drizzle/0010_payment_orders.sql` adds **payment_orders** (one purchase: contents, price in so'm, provider, payment reference, status). It has no foreign key, so payment records survive an account purge. Until it is applied, plans are shown but cannot be bought.
+
+Catalog tables do not exist yet.
 
 ## Data rules
 Scope all content repository operations to `workspace_id`; composite tenant-aware foreign keys prevent cross-workspace profile, idea, generation, and draft references. Draft edits append revisions and restoration creates a new revision. Social tokens are stored encrypted only. Workspace-owned tables have workspace-oriented indexes.

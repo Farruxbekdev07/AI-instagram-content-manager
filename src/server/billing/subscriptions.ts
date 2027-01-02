@@ -36,7 +36,6 @@ const CHANGE_ERRORS = {
   no_subscription: "This workspace has no paid plan.",
   same_plan: "The workspace is already on this plan.",
   not_canceled: "Only a canceled plan can be resumed.",
-  other_provider: "This plan is managed by a payment provider.",
   not_enough_credits: "The workspace does not have that many extra credits.",
 } as const;
 
@@ -47,7 +46,7 @@ export class BillingChangeError extends Error {
   }
 }
 
-/** Who decides. `user` comes from the session; a provider only from its verified event. */
+/** Who decides. `user` comes from the session; a provider only from a payment it confirmed. */
 export type BillingActor = { type: "admin"; user: { id: string; authSubject: string } } | { type: "provider"; provider: string; reference?: string };
 
 const snapshot = ({ account, subscription, plan }: BillingState) => ({
@@ -68,7 +67,6 @@ async function apply(tx: Transaction, state: BillingState, change: BillingChange
     return;
   }
   if (!subscription) throw new BillingChangeError("no_subscription");
-  if (subscription.provider !== source.provider) throw new BillingChangeError("other_provider");
   const update = (values: Partial<typeof subscriptions.$inferInsert>) => tx.update(subscriptions).set(values).where(eq(subscriptions.id, subscription.id));
   switch (change.action) {
     case "change_plan": {
@@ -94,35 +92,40 @@ async function apply(tx: Transaction, state: BillingState, change: BillingChange
   }
 }
 
+type BillingRequest = { workspaceId: string; change: BillingChange; actor: BillingActor; reason: string; idempotencyKey: string; now?: Date };
+
 /**
  * The only way to change a plan or give credits. The change and its audit record
  * are saved together. Repeating `idempotencyKey` changes nothing and is not an error.
  */
-export async function changeBilling({ workspaceId, change, actor, reason, idempotencyKey, now = new Date() }: { workspaceId: string; change: BillingChange; actor: BillingActor; reason: string; idempotencyKey: string; now?: Date }): Promise<"applied" | "repeated"> {
+export async function changeBilling(request: BillingRequest): Promise<"applied" | "repeated"> {
+  const outcome = await getDb().transaction((tx) => changeBillingIn(tx, request));
+  logger.info("billing_changed", { workspaceId: request.workspaceId, action: request.change.action, outcome });
+  return outcome;
+}
+
+/** `changeBilling` as part of a larger transaction. */
+export async function changeBillingIn(tx: Transaction, { workspaceId, change, actor, reason, idempotencyKey, now = new Date() }: BillingRequest): Promise<"applied" | "repeated"> {
   if (actor.type === "admin" && !isBillingAdmin(actor.user)) throw new BillingChangeError("forbidden");
   const request = billingChangeSchema.parse(change);
   const source = actor.type === "admin" ? { provider: "manual" } : { provider: actor.provider, reference: actor.reference };
   // Two sources can never use each other's keys.
   const key = `${source.provider}:${idempotencyKey}`;
-  const outcome = await getDb().transaction(async (tx) => {
-    const [workspace] = await tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, workspaceId));
-    if (!workspace) throw new BillingChangeError("workspace_not_found");
-    const before = await syncAccount(tx, workspaceId, now);
-    const [earlier] = await tx.select({ request: billingEvents.request }).from(billingEvents).where(and(eq(billingEvents.workspaceId, workspaceId), eq(billingEvents.idempotencyKey, key)));
-    if (earlier) {
-      if (!isDeepStrictEqual(earlier.request, request)) throw new BillingChangeError("key_conflict");
-      return "repeated" as const;
-    }
-    await apply(tx, before, request, source, key, now);
-    const after = await syncAccount(tx, workspaceId, now);
-    await tx.insert(billingEvents).values({
-      workspaceId, action: request.action, actor: actor.type === "admin" ? `user:${actor.user.id}` : `provider:${actor.provider}`, reason: reason.slice(0, 500),
-      request, before: snapshot(before), after: snapshot(after), idempotencyKey: key,
-    });
-    return "applied" as const;
+  const [workspace] = await tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  if (!workspace) throw new BillingChangeError("workspace_not_found");
+  const before = await syncAccount(tx, workspaceId, now);
+  const [earlier] = await tx.select({ request: billingEvents.request }).from(billingEvents).where(and(eq(billingEvents.workspaceId, workspaceId), eq(billingEvents.idempotencyKey, key)));
+  if (earlier) {
+    if (!isDeepStrictEqual(earlier.request, request)) throw new BillingChangeError("key_conflict");
+    return "repeated" as const;
+  }
+  await apply(tx, before, request, source, key, now);
+  const after = await syncAccount(tx, workspaceId, now);
+  await tx.insert(billingEvents).values({
+    workspaceId, action: request.action, actor: actor.type === "admin" ? `user:${actor.user.id}` : `provider:${actor.provider}`, reason: reason.slice(0, 500),
+    request, before: snapshot(before), after: snapshot(after), idempotencyKey: key,
   });
-  logger.info("billing_changed", { workspaceId, action: request.action, outcome });
-  return outcome;
+  return "applied" as const;
 }
 
 /** Plan, balance and this month's usage, for showing. */

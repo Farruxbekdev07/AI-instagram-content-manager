@@ -71,6 +71,13 @@
       "when": 1798873528991,
       "tag": "0009_plans_and_credits",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798874979869,
+      "tag": "0010_payment_orders",
+      "breakpoints": true
     }
   ]
 }

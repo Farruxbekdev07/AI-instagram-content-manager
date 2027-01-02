@@ -16,7 +16,6 @@ import { AiProviderError } from "@/server/ai/core/errors";
 import { TASK_CAPABILITIES, type AsyncOperations, type OperationState, type ProviderAdapter } from "@/server/ai/core/types";
 import type { ModelDefinition } from "@/server/ai/model-registry";
 import { holdCredits, settleCredits, settleTextCredits, storageLimit } from "@/server/billing/credits";
-import { PAYMENT_PROVIDERS, receivePaymentEvent, type PaymentEvent, type PaymentProvider } from "@/server/billing/provider";
 import { changeBilling, getBillingAdminView, getBillingOverview, type BillingChange } from "@/server/billing/subscriptions";
 import { getDb } from "@/server/db/client";
 import { aiUsage, billingEvents, creditAccounts, creditCharges, creditLedger, generationJobs, generationRuns, subscriptions, users, workspaceMembers, workspaces } from "@/server/db/schema";
@@ -280,20 +279,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("plans and credits", () => {
         for (const [key, value] of Object.entries(values)) bad.set(key, value);
         expect(await changeBillingAction(idleActionState, bad)).toMatchObject({ status: "error" });
       }
-    });
-
-    it("takes events of a payment provider once and keeps its plans apart from manual ones", async () => {
-      expect(PAYMENT_PROVIDERS).toEqual({});
-      const workspaceId = await createWorkspace();
-      const provider = (event: PaymentEvent | null, id = "testpay"): PaymentProvider => ({ id, isConfigured: () => true, createCheckout: async () => ({ url: "https://pay.test" }), readEvent: async () => event });
-      const send = (event: PaymentEvent | null, id?: string) => receivePaymentEvent(provider(event, id), new Request("https://app.test/webhook", { method: "POST" }));
-      const paid: PaymentEvent = { eventId: "evt_1", workspaceId, reference: "sub_9", change: { action: "activate", planId: "starter", months: 1 } };
-      expect((await Promise.all([send(paid), send(paid)])).sort()).toEqual(["applied", "repeated"]);
-      expect(await send(null)).toBe("ignored");
-      expect((await getDb().select().from(subscriptions).where(eq(subscriptions.workspaceId, workspaceId)))[0]).toMatchObject({ provider: "testpay", providerReference: "sub_9" });
-      await expect(change(workspaceId, { action: "end" })).rejects.toMatchObject({ reason: "other_provider" });
-      await expect(send({ ...paid, eventId: "evt_2", change: { action: "cancel" } }, "otherpay")).rejects.toMatchObject({ reason: "other_provider" });
-      await expect(send(paid, "manual")).rejects.toThrow();
     });
   });
 

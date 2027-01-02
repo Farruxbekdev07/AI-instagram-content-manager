@@ -73,6 +73,27 @@ export function billingConfig(): { plans: Record<PlanId, Plan>; costs: z.infer<t
   return { plans, costs: { ...DEFAULT_COSTS, ...override.costs } };
 }
 
+const price = z.number().int().positive().max(100_000_000);
+const pricesSchema = z.object({
+  /** So'm per month. */
+  plans: z.partialRecord(z.enum(PLAN_IDS).exclude(["free"]), price).default({}),
+  packs: z.array(z.object({ id: z.string().regex(/^[a-z0-9-]{1,40}$/), credits: amount.positive(), price }).strict()).max(10)
+    .refine((packs) => new Set(packs.map(({ id }) => id)).size === packs.length).default([]),
+}).strict();
+export type Prices = z.infer<typeof pricesSchema>;
+
+/** What is for sale, from BILLING_PRICES. There are no built-in prices: what has none cannot be bought. */
+export function billingPrices(): Prices {
+  const raw = process.env.BILLING_PRICES?.trim();
+  if (!raw) return { plans: {}, packs: [] };
+  try {
+    return pricesSchema.parse(JSON.parse(raw));
+  } catch {
+    logger.error("billing_prices_invalid");
+    return { plans: {}, packs: [] };
+  }
+}
+
 export const isPlanId = (value: string): value is PlanId => (PLAN_IDS as readonly string[]).includes(value);
 
 export function planById(id: string): Plan {

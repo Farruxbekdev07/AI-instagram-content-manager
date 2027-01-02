@@ -679,6 +679,45 @@ export const billingEvents = pgTable(
   ],
 );
 
+/**
+ * One purchase. The price and contents are fixed when it is made. No foreign key:
+ * records of payments stay when the workspace is deleted.
+ */
+export const paymentOrders = pgTable(
+  "payment_orders",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    kind: text("kind").$type<"plan" | "credits">().notNull(),
+    planId: text("plan_id"),
+    months: integer("months"),
+    credits: integer("credits"),
+    /** Whole so'm. */
+    amountUzs: integer("amount_uzs").notNull(),
+    provider: text("provider").notNull(),
+    /** The provider's ID of the payment, once paid. */
+    providerReference: text("provider_reference"),
+    status: text("status").$type<"pending" | "paid" | "refunded">().notNull().default("pending"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdAt: createdAt(),
+    /** No new payment may begin after this. One already made is still accepted. */
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    /** When the plan or credits were given. Paid without it: an administrator has to look. */
+    fulfilledAt: timestamp("fulfilled_at", { withTimezone: true }),
+    refundedAt: timestamp("refunded_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("payment_orders_workspace_key_uq").on(table.workspaceId, table.idempotencyKey),
+    uniqueIndex("payment_orders_provider_reference_uq").on(table.provider, table.providerReference),
+    index("payment_orders_workspace_created_idx").on(table.workspaceId, table.createdAt),
+    index("payment_orders_paid_idx").on(table.paidAt).where(sql`${table.status} <> 'pending'`),
+    check("payment_orders_status_valid", sql`${table.status} in ('pending', 'paid', 'refunded') and ${table.amountUzs} > 0 and (${table.status} = 'pending' or (${table.paidAt} is not null and ${table.providerReference} is not null))`),
+    check("payment_orders_item_valid", sql`(${table.kind} = 'plan' and ${table.planId} is not null and coalesce(${table.months}, 0) > 0) or (${table.kind} = 'credits' and coalesce(${table.credits}, 0) > 0)`),
+  ],
+);
+
+export type PaymentOrder = typeof paymentOrders.$inferSelect;
 export type Subscription = typeof subscriptions.$inferSelect;
 export type CreditAccount = typeof creditAccounts.$inferSelect;
 export type SocialAccount = typeof socialAccounts.$inferSelect;

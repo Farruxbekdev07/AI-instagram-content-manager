@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ user: { id: "u", authSubject: "user_customer" }, view: vi.fn() }));
 vi.mock("@/server/workspace-context", () => ({ resolveWorkspaceContext: async () => ({ user: mocks.user, workspace: { id: "w" } }) }));
 vi.mock("@/server/billing/subscriptions", () => ({ getBillingAdminView: mocks.view }));
+vi.mock("@/server/billing/orders", () => ({ listOrders: async () => [], ordersNeedingAttention: async () => [] }));
+vi.mock("@/features/billing/checkout-actions", () => ({ retryOrderAction: vi.fn() }));
 vi.mock("@/features/billing/actions", () => ({ changeBillingAction: vi.fn(), findBillingWorkspaceAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NOT_FOUND"); }, unstable_rethrow: vi.fn() }));
 

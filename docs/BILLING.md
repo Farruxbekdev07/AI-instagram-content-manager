@@ -1,11 +1,11 @@
 # Plans and credits
 
-Code: `src/server/billing`. Tables: migration `0009`. **Off by default.** No payment provider is connected; an administrator activates paid plans by hand. Checked locally only.
+Code: `src/server/billing`. Tables: migrations `0009` and `0010`. **Off by default.** Plans are activated by an administrator or bought through an order; only a pretend payment provider exists. Checked locally only.
 
 ## Turning it on
 Order matters. With billing on and no `0009`, generation and uploads fail.
 
-1. Apply migration `0009` (adds five tables, changes nothing else).
+1. Apply migrations `0009` and `0010` (they add six tables and change nothing else).
 2. Set `BILLING_ADMIN_USER_IDS` and restart. Open `/admin/billing` and prepare the plans of existing customers; nobody is charged yet.
 3. Set `BILLING_ENABLED=true` and restart.
 
@@ -18,7 +18,7 @@ To switch off, clear `BILLING_ENABLED`. Credits held at that moment are still se
 | `BILLING_CONFIG` | Optional JSON with the values to change, for example `{"plans":{"starter":{"credits":400}},"costs":{"voice":2}}`. An invalid value stops generation and logs `billing_config_invalid` |
 
 ## Plans
-Starting values, **to be decided by the owner before launch**. They hold no prices in money.
+Starting values, **to be decided by the owner before launch**. Prices are set separately ([Buying](#buying)).
 
 | Per month | Free | Starter | Creator | Pro | Agency |
 |---|---|---|---|---|---|
@@ -45,7 +45,7 @@ The operator limits in [OPERATIONS_LIMITS](OPERATIONS_LIMITS.md) still apply on 
 | Status | Meaning |
 |---|---|
 | `active` | Paid |
-| `past_due` | A renewal failed; the plan stays until the period ends |
+| `past_due` | Set by an administrator; the plan stays until the period ends |
 | `canceled` | The plan stays until the period ends |
 | `expired` | Over; the workspace is on Free. Having no subscription means the same |
 
@@ -61,9 +61,29 @@ Expiry and new months are applied on the next use, not by a scheduled job. Until
 ## Administration
 `/admin/billing` answers "not found" to everyone else, and the service checks the administrator again. Each change needs a reason and is saved with who, when, the request, and the state before and after (`billing_events`). Repeating a request changes nothing.
 
-These records belong to the workspace and are deleted with it. Accounting rules may require keeping payment records longer: decide this before taking payments.
+These records belong to the workspace and are deleted with it. Orders stay.
+
+## Buying
+`/billing` shows the plans, extra credits and orders. A customer chooses, the server creates an order with its own price, and the provider's page takes the payment. Only the provider's webhook makes an order paid; coming back to the site proves nothing.
+
+`BILLING_PRICES` (website only) is JSON with whole so'm, for example `{"plans":{"starter":50000},"packs":[{"id":"small","credits":100,"price":20000}]}` (**example numbers, not a proposal**). A plan without a price is shown as "Not on sale yet". An invalid value puts nothing on sale and logs `billing_prices_invalid`.
+
+- An order keeps its price and contents. It can be opened for 24 hours; a payment that arrives later is still accepted.
+- **Same plan:** the months are added to the end. **Larger plan:** starts at once, and the time left on the old one is **not** carried over; the customer confirms this first. **Smaller plan:** only after the current one ends.
+- Payments do not renew by themselves. When the time is over, the workspace is on Free.
+- A payment is always recorded. If the plan or credits cannot be given (the workspace moved to a larger plan meanwhile, or was deleted), the order appears under "Orders that need you" in `/admin/billing`, with a button to try again.
+- **Refunds** are made at the provider. The order becomes `refunded` and is shown to administrators for 30 days. Plans and credits are **not** taken back automatically.
+- `payment_orders` (migration `0010`) has no foreign key: payment records stay when a workspace is deleted.
+
+## Trying it without money
+Set `PAYMENTS_TEST_MODE=true`, `BILLING_ENABLED=true` and some `BILLING_PRICES`. Billing administrators, and nobody else, then see "Test payment (no money)" in `/billing`. It sends a signed event through the same webhook code a real provider uses. To try a refund, open `/billing/test-payment?order=<id>` again. Leave it unset in production.
 
 ## Adding a payment provider
-Implement `PaymentProvider` in `billing/provider.ts`, register it in `PAYMENT_PROVIDERS`, and add a webhook route that calls `receivePaymentEvent`. The adapter must check the signature and that the amount is the order's price. Plans, credits, duplicates and audit are already handled. A provider cannot change plans it did not create, and administrators cannot change a provider's.
+Implement `PaymentProvider` in `billing/provider.ts` and register it in `PAYMENT_PROVIDERS`. Its webhook address is then `/api/payments/<id>`.
 
-Still to build then: prices, an order table, a checkout page, selling extra credits, and refunds of money.
+- The adapter receives the whole request and returns the response, because Payme and Click each ask several questions per payment in their own format. It must authenticate the sender first.
+- It reaches orders only through `OrderGateway`: `find`, `markPaid`, `markRefunded`, limited to its own orders. Amounts, repeats, plans, credits and audit are handled there.
+- Amounts are whole so'm; convert if the provider counts in tiyin.
+- A protocol that asks for its own transaction times or a statement needs a small table of its own.
+
+Not built: a real adapter, automatic renewal, receipts (fiscalization) and discounts.

@@ -25,7 +25,7 @@ Without a database or FFmpeg the tests that need them are skipped, not failed: r
 |---|---|---|
 | Profile, ideas, drafts, series, storyboard, export | PostgreSQL | Sign-in, Gemini |
 | Workspace isolation, limits, budgets, cost ledger | PostgreSQL | Providers |
-| Plans, credits, refunds, administration | PostgreSQL | Sign-in, Gemini, job provider, payment provider |
+| Plans, credits, orders, refunds, administration | PostgreSQL | Sign-in, Gemini, job provider, payment provider |
 | Scene clips and animated pictures | PostgreSQL, job runner | fal.ai, storage, Trigger.dev |
 | Generated voice-over | PostgreSQL, job runner | Gemini TTS, storage, Trigger.dev |
 | Reel assembly: subtitles, voices, background music | FFmpeg | – |

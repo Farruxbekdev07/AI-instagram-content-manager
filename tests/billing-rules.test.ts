@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { billingConfig, billingEnabled, isBillingAdmin, PLAN_IDS, PlanLimitError, planById, storageBytes } from "@/server/billing/config";
+import { billingConfig, billingEnabled, billingPrices, isBillingAdmin, PLAN_IDS, PlanLimitError, planById, storageBytes } from "@/server/billing/config";
 import { addMonths, currentPeriod } from "@/server/billing/periods";
 
 const at = (value: string) => new Date(`${value}T10:00:00Z`);
@@ -37,6 +37,18 @@ describe("billing settings", () => {
     expect(() => billingConfig()).toThrow(PlanLimitError);
   });
 
+  it("sells only what has a readable price", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const nothing = { plans: {}, packs: [] };
+    expect(billingPrices()).toEqual(nothing);
+    vi.stubEnv("BILLING_PRICES", '{"plans":{"pro":5},"packs":[{"id":"small","credits":10,"price":7}]}');
+    expect(billingPrices()).toEqual({ plans: { pro: 5 }, packs: [{ id: "small", credits: 10, price: 7 }] });
+    for (const bad of ["{", '{"plans":{"free":5}}', '{"plans":{"pro":0}}', '{"plans":{"pro":1.5}}', '{"packs":[{"id":"a","credits":0,"price":1}]}', '{"packs":[{"id":"a","credits":1,"price":1},{"id":"a","credits":2,"price":1}]}']) {
+      vi.stubEnv("BILLING_PRICES", bad);
+      expect(billingPrices()).toEqual(nothing);
+    }
+  });
+
   it("has no administrators unless they are listed by sign-in ID", () => {
     expect(isBillingAdmin({ authSubject: "" })).toBe(false);
     vi.stubEnv("BILLING_ADMIN_USER_IDS", " user_a, ,user_b ");
@@ -62,6 +74,6 @@ describe("billing months", () => {
 describe("separate accounting", () => {
   it("keeps provider spending and customer credits apart", () => {
     expect(readFileSync("src/server/ai/spending.ts", "utf8")).not.toMatch(/billing|credit/i);
-    for (const file of ["config", "credits", "subscriptions", "provider"]) expect(readFileSync(`src/server/billing/${file}.ts`, "utf8")).not.toMatch(/aiUsage|from "\.\.\/ai\//);
+    for (const file of ["config", "credits", "subscriptions", "provider", "orders"]) expect(readFileSync(`src/server/billing/${file}.ts`, "utf8")).not.toMatch(/aiUsage|from "\.\.\/ai\//);
   });
 });

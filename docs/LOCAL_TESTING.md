@@ -38,16 +38,15 @@ Without a database or FFmpeg the tests that need them are skipped, not failed: r
 `npm run dev` also runs the app in a browser, but it uses the services named in `.env.local` (sign-in, database, storage). Check that they are development ones first; an agent must not open that file.
 
 ## Waiting for a deployment
-Nothing below has been checked. Do these in order once Railway deploys again; the ones marked **paid** each need the user's approval.
+Railway deployed `5d940c8` on 2027-01-02. Checked there: every main page opens, script and `.srt` export, a trim, background music at "Loud", and the voice-over controls are visible. Items 1 to 3 are free; the ones marked **paid** each need the user's approval.
 
-1. The latest commit is the one running, `/api/health` answers `ok`, and the episode page loads without console errors.
-2. The narrator list and "Generate voice-over" appear. On 2027-01-01 they did not, after the user had set the price: the running app did not see a `gemini-3.8-flash-tts` price. A variable change takes effect only with a new deployment.
-3. Background music: upload a file, create a Reel, listen to all three volumes with a real voice, and check that the next visit remembers the music.
-   Also trim a real phone video (MOV) and a WebM, and check the cut, the sound and the colors.
+1. Listen to a Reel with a real voice and real music, at all three volumes.
+2. Trim a real phone video (MOV) and a WebM, and check the cut, the sound and the colors.
+3. Harmless way to raise a test error for Sentry: `curl -X POST -H "content-type: multipart/form-data" --data x https://<site>/privacy` answers 500 and changes nothing.
 4. **Paid:** one voice-over. Judge the Uzbek pronunciation (o‘, g‘, q, h) and compare the billed tokens with the ledger. Also shows whether `GEMINI_API_KEY` is set in Trigger.dev.
 5. **Paid:** one Gemini text request, which failed with 503 on 2026-12-31.
 6. **Paid, when fal.ai is funded:** one clip from a scene's picture, with the two open questions in [SESSION_HANDOFF](SESSION_HANDOFF.md), section 12.
 7. Instagram: after the setup in [PUBLISHING](PUBLISHING.md#setting-it-up), connect the owner's account and post one test video. That page lists four questions only a real account can answer. The post is public.
 8. Account deletion, which needs no Railway deployment: once `CLERK_SECRET_KEY` is set in Trigger.dev, `account-purge` runs should be "Completed". A real deletion can only be seen 30 days after a request.
-9. Error monitoring: once `SENTRY_DSN` is set in Railway, check that the log has no `sentry_dsn_invalid` and that the first real error appears in Sentry, with no message text, URL or email in it.
-10. Not checked live either: script and `.srt` download, direct video upload, and ideas and drafts.
+9. Error monitoring: the test error of 2027-01-02 05:51 UTC (`unhandled_request_error`, `TypeError`) appears in Sentry, with no message text, URL or email in it.
+10. Not checked live either: direct video upload, and ideas and drafts.

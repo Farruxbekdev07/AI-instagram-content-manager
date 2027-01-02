@@ -1,13 +1,13 @@
 # Session handoff
 
-Updated 2027-01-01, 15:45 UTC. Marks: **[now]** checked while writing, **[earlier]** checked live before, **[user]** reported by the user, **[unverified]** not checked.
+Updated 2027-01-02, 07:10 UTC. Marks: **[now]** checked while writing, **[earlier]** checked live before, **[user]** reported by the user, **[unverified]** not checked.
 Re-check anything that can change (deploys, provider state, prices) before relying on it.
 
 **In short**
 - All planned MVP features exist in code. What is left is mostly checking them with real services and preparing the launch.
-- **Railway is on the Free plan and its deployments are restricted.** Staging still runs `ed3a308` [now], so music, Instagram, trimming and the new cleanup route are not on the site. Work locally, push once per finished piece; [LOCAL_TESTING](LOCAL_TESTING.md) lists what waits for a deployment.
+- **Staging runs `5d940c8`** [now], deployed by the user on 2027-01-02. Music, trimming, and script and `.srt` export work there. Railway stays on the Free plan, so keep pushing once per finished piece; [LOCAL_TESTING](LOCAL_TESTING.md) lists what is still unchecked.
 - Trigger.dev tasks deploy with every push and are up to date at `5231b92` [now]. The website and the worker can therefore be different versions: keep job inputs compatible both ways.
-- Sentry for server errors on the website is in code, off until `SENTRY_DSN` is set. It was never tried with the real Sentry.
+- Sentry for server errors is on staging, and the user says `SENTRY_DSN` is set. A test error was raised on 2027-01-02 05:51 UTC; whether it reached Sentry is not confirmed yet.
 
 ## 1. Overview, architecture, stack
 AI Instagram Video Studio for creators in Uzbekistan and Central Asia: idea → script → storyboard → video → export → publish. Flagship flow: **Story studio**, episodic animated Reel series from tales, legends or own ideas, with content in Uzbek, Russian or English.
@@ -28,8 +28,8 @@ AI Instagram Video Studio for creators in Uzbekistan and Central Asia: idea → 
 Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMITS.md), [DATABASE_SCHEMA](DATABASE_SCHEMA.md), [ROADMAP](ROADMAP.md), [PUBLISHING](PUBLISHING.md).
 
 ## 2. Git state [now]
-- Branch `feat/mvp-foundation`. Latest code commit: "feat: report server errors to Sentry", which also contains this update. Check its CI and Trigger.dev deploy; the previous code commit is `5231b92`.
-- 42 commits ahead of `origin/main`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own. No open PR, stash or extra worktree.
+- Branch `feat/mvp-foundation`. Latest code commit: `5d940c8`; its CI and Trigger.dev deploy succeeded. Only documents changed after it.
+- 43 commits ahead of `origin/main`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own. No open PR, stash or extra worktree.
 - **Uncommitted, all to be left alone:**
   - `.env.example`: one blank line added (the user's).
   - `.claude/`, `.mcp.json`, `CLAUDE.md`: untracked Trigger.dev agent setup (the user's).
@@ -43,7 +43,7 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | AI story series and episodes | Done | **Fails: Gemini unavailable**, see section 10 |
 | Series written by hand, no AI | Done | Works [earlier] |
 | Storyboard editor | Done | Works [earlier] |
-| Script and `.srt` export | Done | [unverified] |
+| Script and `.srt` export | Done | Works (2027-01-02) |
 | Scene picture and clip upload | Done | Works [earlier] |
 | Scene voice-over upload | Done | Works: a 7-second sound stretched a 5-second scene, and the Reel carries it (2027-01-01) |
 | Reel assembly with subtitles | Done | Works, picture + clip, no voice-over [earlier] |
@@ -53,9 +53,9 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | Connect Instagram, Publish Now | Done against a fake Instagram | Never run; needs `0008` and a Meta app |
 | Copilot, AutoPilot, scheduling, analytics, payments | Not built | – |
 | Generated voice-over (Gemini TTS) | Done against mocks | Hidden until its price is set; never run |
-| Background music in Reels | Done, real FFmpeg locally | Never run on staging |
-| Trim a video, save it as MP4 | Done, real FFmpeg locally | Never run on staging |
-| Error monitoring (Sentry), server errors | Done against a fake Sentry | Never run; needs the user's account and a deployment |
+| Background music in Reels | Done, real FFmpeg locally | Works at "Loud": a 4-second tone repeated to the end, 10 dB quieter under the voice, and the choice was remembered (2027-01-02). Soft and Medium, and real music: [unverified] |
+| Trim a video, save it as MP4 | Done, real FFmpeg locally | Works: 2.5 to 6.0 s of a silent Reel, frames match (2027-01-02). Sound, MOV and WebM: [unverified] |
+| Error monitoring (Sentry), server errors | Done against a fake Sentry | Running; arrival in Sentry [unverified] |
 | Free-form editing (reorder, join, overlays) | Not built | – |
 
 ## 4. Recent work and decisions
@@ -68,7 +68,7 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | `ca46985` | Connect Instagram, Publish Now, token renewal, migration `0008` | Fake Instagram, local |
 | `e12029e` | Trim a video, save it as MP4, task `video-edit` | Real FFmpeg, local |
 | `5231b92` | Hourly account deletion after 30 days, task `account-purge` | Local; `CLERK_SECRET_KEY` is set in Trigger.dev [user] |
-| this commit | Server errors to Sentry, no SDK and no new dependency | Mocks, and the built site against a local fake Sentry |
+| `5d940c8` | Server errors to Sentry, no SDK and no new dependency | Mocks, and the built site against a local fake Sentry |
 
 Decisions to keep:
 - Error monitoring sends a fixed list of fields ([ARCHITECTURE](ARCHITECTURE.md#operations)), never messages, URLs, or user, workspace or file IDs. The official SDK was left out because it collects much more by default.
@@ -95,10 +95,10 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 
 ## 6. Railway
 - One project, two environments: `staging` and `production`. **Check the environment switcher before reading logs**; `production` opened by default and had no logs in the last day [earlier].
-- Staging: <https://ai-instagram-content-manager-staging.up.railway.app>. `/api/health` returns `ok`; it runs `ed3a308` [now]. Quick version check: `/api/integrations/instagram/callback` answers 404 on the old build and redirects on `ca46985` or later.
+- Staging: <https://ai-instagram-content-manager-staging.up.railway.app>. `/api/health` returns `ok`; it runs `5d940c8` [now]. Quick version check: `/api/integrations/instagram/callback` answers 404 on the old build and redirects on `ca46985` or later.
 - Railway documents no commit-message switch to skip a deployment.
 - `production` shows a service "Online" [earlier]; its branch, version and variables are unknown.
-- The account is on the Free plan and deployments are restricted [user]. Do not upgrade, buy anything or redeploy by hand.
+- The account is on the Free plan. Pushes after `ed3a308` started no deployment; the user started the one of 2027-01-02 by hand ("Deploy Latest Commit"; "Redeploy" would run the old code again). An agent must not upgrade, buy anything or deploy.
 - Variables were not read. Files are cleaned hourly by the Trigger.dev task `file-cleanup` (since 2027-01-01; the user saw its first real run succeed). Accounts past their recovery period are deleted hourly by `account-purge`; the user says `CLERK_SECRET_KEY` is set in Trigger.dev. It must be the website's key [unverified]. No real deletion has run yet.
 - Useful log query: Observability, `logs{"ai-generation"}`.
 
@@ -129,7 +129,7 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 ## 10. Bugs, test status, unfinished work
 **Checks on the Sentry commit, before pushing:** 446 tests passed, 3 skipped (real bucket), 0 failed; lint, typecheck, build and `db:check` clean [now].
 
-**Voice-over controls missing on staging:** after the user set the `gemini-3.8-flash-tts` price they still did not appear (13:39 UTC). Most likely the variable waits for a deployment.
+**Voice-over controls on staging:** missing on 2027-01-01, visible since the deployment of 2027-01-02, so the price, key and worker settings are seen by the website. No voice-over was generated.
 
 **Open bug: Gemini never answers on staging.** Three series attempts on 2026-12-31 failed. Railway logs for the third (`569c2cb2-2c40-49ca-aae7-728bb27d9fad`):
 
@@ -146,7 +146,7 @@ The user applies migrations; an agent must not run `db:migrate` against a real d
 - Gemini 3.8 and 3.6 Flash prices double on **2027-01-01** to 1.50 input and 7.50 output per million tokens. If Railway or Trigger.dev still hold 0.75 and 3.75, spending is under-counted. Current values unknown.
 - React #418 and `parentNode` errors, seen now and then on staging `/dashboard` and `/stories`: Clerk's `UserButton` renders an element during hydration if its script loaded before React. Fixed with `AfterHydration`, reproduced in a test; seven loads on staging afterwards showed no error.
 - `npm audit` lists 5 new advisories in development dependencies only (`npm audit --omit=dev`, the CI check, is clean).
-- Test data on staging: series "SINOV Reel", its three scene files (one is a test tone on scene 1) and two videos. Delete only if the user asks.
+- Test data on staging: series "SINOV Reel", its four files (test tones on scene 1 and as background music) and four videos, among them a 3.5-second trim and a Reel with music. Delete only if the user asks.
 - Content-Security-Policy is report-only until `CSP_ENFORCE=true`.
 
 ## 11. Environment variables (names only)
@@ -169,15 +169,15 @@ The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets an
 1. Small open items: regenerate one section of a draft; provider webhooks and invoice reconciliation ([ROADMAP](ROADMAP.md)).
 
 **Only the user can do**
-1. Solve the Railway restriction or choose another host.
+1. Look in Sentry for `unhandled_request_error` (`TypeError`, 2027-01-02 05:51 UTC). If it is missing, check `SENTRY_DSN` in the staging environment. Deployments work again when started by hand; choose the long-term host before launch.
 2. Apply migration `0008` (adds tables only; safe with the old build).
 3. Create the Meta app and follow [PUBLISHING](PUBLISHING.md#setting-it-up). The owner's own account needs no review; other people's accounts need review and business verification.
 4. Check `AI_MODEL_PRICES` in Railway and Trigger.dev against the 2027 prices, and set `GEMINI_API_KEY` and the voice price in Trigger.dev ([OPERATIONS_LIMITS](OPERATIONS_LIMITS.md)).
 5. Legal review of the privacy policy and terms.
-6. Create a free Sentry project (platform Node.js) and put its DSN in Railway as `SENTRY_DSN`; it takes effect with the next deployment.
+6. Turn on an email alert in Sentry, if it is not on by default.
 
 **Together, after a deployment** (order and details in [LOCAL_TESTING](LOCAL_TESTING.md#waiting-for-a-deployment))
-1. Check the new build, music, trimming and the voice-over controls.
+1. Still to check for free: direct video upload, trimming a phone video with sound (MOV, WebM), the Soft and Medium music volumes, ideas and drafts.
 2. **Gemini text**, the biggest product risk: it has never worked on staging. Ask before each real request. If it still returns 503, propose the fallback model from section 10 again.
 3. One real voice-over, and one real Instagram post, which is public: each with its own approval.
 4. When funded: one real fal.ai clip from a scene's picture, including cancellation and the billed amount. Check that fal accepts pictures up to 15 MB, and that the result comes from `*.fal.media`: fal's example shows a `storage.googleapis.com` link, which the worker would refuse after fal has billed it.

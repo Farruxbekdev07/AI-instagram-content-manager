@@ -81,6 +81,13 @@ Apply migration `0013` first; until then the page says it is not ready. Nothing 
 4. Switch brands, and "All brands". Repeat 1 at phone width and in Uzbek and Russian. Delete the test entries.
 5. **Needs the Meta app and the owner's approval, because it makes a real public post:** turn on automatic posting, approve a video for 10 minutes later and wait.
 
+## Checking AutoPilot on staging
+Apply migrations `0013` and `0014` first. Steps 1 and 2 cost nothing.
+
+1. Open "AutoPilot" and "Settings": it is off, and turning it on is refused with the reason while something is not set up.
+2. Save the direction, days and time without turning it on, at computer and phone width, in all three languages.
+3. **Costs money and makes a real public post, so it needs the owner's approval.** Follow [PUBLISHING](PUBLISHING.md#setting-it-up) and [OPERATIONS_LIMITS](OPERATIONS_LIMITS.md#autopilot), set a small daily budget, choose one day within the next 48 hours and turn it on. The topic appears within 10 minutes, and the video afterwards. Watch it in the library before its time; "Turn off AutoPilot" stops the post.
+
 ## Checking content quality
 The scores come from fixed rules, so opening a page never calls an AI. No migration is needed. Expected scores are for version 2 of the rules ("fix: calibrate the content quality rules"); `74cb434` still has version 1, which gives some good Uzbek posts a low score.
 

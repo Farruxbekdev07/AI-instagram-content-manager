@@ -13,13 +13,14 @@ const navigation = [
   { href: "/profile", label: "Creator profile" },
   { href: "/ideas", label: "Ideas" },
   { href: "/drafts", label: "Drafts" },
-  { href: "/calendar", label: null },
+  { href: "/autopilot", label: null, text: "autopilot" },
+  { href: "/calendar", label: null, text: "calendar" },
   { href: "/stories", label: "Story studio" },
   { href: "/history", label: "Generation history" },
   { href: "/videos", label: "Video library" },
   { href: "/videos/generate", label: "Video generation" },
   { href: "/settings", label: "Settings" },
-];
+] as const;
 
 export default async function WorkspaceLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const { workspace, profile } = await resolveWorkspaceContext();
@@ -38,8 +39,8 @@ export default async function WorkspaceLayout({ children }: Readonly<{ children:
         <p className="mb-3 px-2 text-[10px] font-semibold uppercase tracking-[.16em] text-neutral-400">Workspace</p>
         <nav aria-label="Workspace" className="grid grid-cols-2 gap-1 md:grid-cols-1">
           {brands.ready && <Link href="/brands" lang={language} className="order-first rounded-xl px-3 py-2.5 text-sm text-neutral-600 transition hover:bg-neutral-100 hover:text-ink">{MESSAGES[language].brands.title}</Link>}
-          {navigation.map(({ href, label }) => (
-            <Link key={href} href={href} lang={label ? undefined : language} className="rounded-xl px-3 py-2.5 text-sm text-neutral-600 transition hover:bg-neutral-100 hover:text-ink">{label ?? MESSAGES[language].calendar.title}</Link>
+          {navigation.map(({ href, label, ...item }) => (
+            <Link key={href} href={href} lang={label ? undefined : language} className="rounded-xl px-3 py-2.5 text-sm text-neutral-600 transition hover:bg-neutral-100 hover:text-ink">{"text" in item ? MESSAGES[language][item.text].title : label}</Link>
           ))}
         </nav>
         <div className="mt-10 hidden rounded-2xl bg-canvas p-4 md:block">

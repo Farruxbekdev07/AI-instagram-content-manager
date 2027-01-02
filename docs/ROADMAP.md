@@ -49,10 +49,13 @@ Priorities for the AI Instagram Video Studio MVP, in order.
 - [x] Scheduled posting of a video the owner approved (tested against a fake Instagram only)
 - [ ] Apply migration `0013` and check the calendar on staging; one real scheduled post once the Meta app exists
 - [ ] Notifications about failed and due posts
-- [ ] Automation rules; agent runtime that enforces the registry
+- [x] AutoPilot, switched on in Settings: topics, script, clips, voices, Reel and posting by the calendar, learning from the account's own numbers (tested against stand-ins only)
+- [ ] Apply migration `0014`, set the worker's settings, then one real AutoPilot video with the owner watching the cost
+- [ ] Live trend research: needs a source whose terms allow it
+- [ ] Agent runtime that enforces the registry
 
 ## Deferred (universal expansion)
-Service catalog, second providers, a full admin panel, analytics, other platforms.
+Service catalog, second providers, a full admin panel, full analytics, other platforms.
 
 The sections below are the engineering checklists behind these milestones.
 

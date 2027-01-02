@@ -49,6 +49,8 @@ The ledger tables have no foreign keys, so records survive an account purge. The
 
 `drizzle/0013_content_calendar.sql` adds **publishing_settings** (time zone, and whether approved posts go out by themselves) and **calendar_entries** (a planned post: time, brand, draft or video, approval, result). It only adds tables; both go with the workspace. Until it is applied, the calendar page says it is not ready and everything else works as before.
 
+`drizzle/0014_autopilot.sql` adds **autopilot_settings** (one per workspace), **autopilot_items** (one planned video and how far it is) and **instagram_posts** (last known numbers of the account's posts); see [PUBLISHING](PUBLISHING.md#autopilot). It only adds tables; all go with the workspace. It needs `0013`. Until it is applied, AutoPilot says it is not ready and everything else works as before.
+
 Catalog tables do not exist yet.
 
 ## Data rules

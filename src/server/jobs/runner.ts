@@ -32,7 +32,7 @@ const retryable = (error: unknown) => !(error instanceof AiProviderError) || err
 const category = (error: unknown) => (error instanceof AiProviderError ? `${error.stage}${error.httpStatus ? `_${error.httpStatus}` : ""}` : "unexpected");
 
 /** Nothing new should be produced for a workspace whose owner is leaving. */
-async function workspaceClosing(workspaceId: string): Promise<boolean> {
+export async function workspaceClosing(workspaceId: string): Promise<boolean> {
   const owners = await getDb().select({ userId: workspaceMembers.userId }).from(workspaceMembers)
     .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.role, "owner")));
   for (const { userId } of owners) if (await findPendingDeletion(userId)) return true;

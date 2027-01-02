@@ -29,7 +29,7 @@ Publish Now works when automation is off. Design: [PUBLISHING.md](PUBLISHING.md)
 If storage is missing, invalid, or not yet enabled in production, the video page states which settings are needed (names only). It never reports success without server-side verification.
 
 ## Out of scope for the MVP
-Multi-agent runtime, analytics, payments and wallet, other platforms, automated DMs or comments, scraping, training a video model.
+Multi-agent runtime, analytics beyond the post numbers AutoPilot uses, payments and wallet, other platforms, automated DMs or comments, scraping, training a video model.
 
 ## Non-functional requirements
 - Secrets and provider calls stay server-side.

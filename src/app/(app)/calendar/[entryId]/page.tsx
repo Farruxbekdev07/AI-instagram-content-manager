@@ -8,7 +8,7 @@ import { reasonText, STATUS_STYLE } from "@/features/calendar/reasons";
 import { toLocal } from "@/features/calendar/time";
 import { MESSAGES } from "@/features/i18n/messages";
 import { getBrand } from "@/server/brands";
-import { getEntry } from "@/server/calendar";
+import { autopilotEntries, getEntry } from "@/server/calendar";
 import { entryFormOptions } from "@/server/calendar-form";
 import { getPublishingSettings } from "@/server/publishing/settings";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
@@ -25,6 +25,7 @@ export default async function EntryPage({ params }: { params: Promise<{ entryId:
   const t = MESSAGES[language].calendar;
   const brand = entry.brandId ? await getBrand(workspace.id, entry.brandId) : null;
   const at = toLocal(entry.scheduledAt, settings.timeZone);
+  const byAutopilot = (await autopilotEntries(workspace.id, [entry.id])).size > 0;
   const finished = ["posting", "posted", "done"].includes(entry.status);
   const reason = reasonText(entry, MESSAGES[language]);
   const when = new Intl.DateTimeFormat(language, { timeZone: settings.timeZone, dateStyle: "long", timeStyle: "short" }).format(entry.scheduledAt);
@@ -37,6 +38,7 @@ export default async function EntryPage({ params }: { params: Promise<{ entryId:
       <EntryActions id={entry.id} done={entry.status === "done"} canMark={!["posting", "posted"].includes(entry.status)} cancelable={entry.cancelable} canDelete={entry.status !== "posting"} language={language} />
       <div className="flex flex-wrap gap-4 text-sm font-semibold text-brand">{entry.permalink && <a href={entry.permalink} target="_blank" rel="noreferrer">{t.view}</a>}{entry.draftId && <Link href={`/drafts/${entry.draftId}`}>{t.openDraft}</Link>}{entry.videoAssetId && <Link href={`/videos/${entry.videoAssetId}`}>{t.openVideo}</Link>}</div>
     </div>
+    {byAutopilot && !finished && <p role="status" className="mb-6 rounded-2xl border border-line bg-white p-5 text-sm">{MESSAGES[language].autopilot.entryNote}</p>}
     {finished ? entry.note && <p className="whitespace-pre-wrap break-words rounded-2xl border border-line bg-white p-6 text-sm">{entry.note}</p>
       : <EntryForm key={entry.updatedAt.toISOString()} language={language} timeZone={settings.timeZone} brandId={entry.brandId ?? ""} {...await entryFormOptions(workspace.id, user.id, entry.brandId, entry, settings)}
         entry={{ id: entry.id, title: entry.title, note: entry.note, at, draftId: entry.draftId ?? "", videoAssetId: entry.videoAssetId ?? "", fingerprint: entry.approvedFingerprint, aiLabel: entry.aiLabel, repeat: entry.repeat }} />}

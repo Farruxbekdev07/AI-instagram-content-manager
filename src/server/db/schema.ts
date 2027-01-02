@@ -695,6 +695,99 @@ export const calendarEntries = pgTable(
 );
 
 /**
+ * AutoPilot: the owner's standing permission to plan, make and post videos without
+ * a review. While `enabled` is false nothing new is made and nothing is posted by it.
+ */
+export const autopilotSettings = pgTable(
+  "autopilot_settings",
+  {
+    workspaceId: uuid("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(false),
+    /** The owner who switched it on, and the one account they allowed. */
+    enabledBy: uuid("enabled_by").references(() => users.id, { onDelete: "set null" }),
+    enabledAt: timestamp("enabled_at", { withTimezone: true }),
+    accountId: uuid("account_id").references(() => socialAccounts.id, { onDelete: "set null" }),
+    /** Whose voice the videos have. Null is the creator's own profile. */
+    brandId: uuid("brand_id"),
+    direction: text("direction").notNull().default(""),
+    language: text("language").$type<ContentLanguage>().notNull().default("uz"),
+    visualStyle: text("visual_style").notNull().default("animated_3d"),
+    voice: text("voice").notNull().default("Sulafat"),
+    /** 1 is Monday, 7 is Sunday. */
+    weekdays: jsonb("weekdays").$type<number[]>().notNull().default(sql`'[1,3,5]'::jsonb`),
+    /** "18:00", in the time zone of the calendar. */
+    postTime: text("post_time").notNull().default("18:00"),
+    nextPlanAt: timestamp("next_plan_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Why the last attempt to plan did not work, as a category. */
+    planProblem: text("plan_problem"),
+    statsAt: timestamp("stats_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("autopilot_settings_enabled_idx").on(table.workspaceId).where(sql`${table.enabled}`),
+    foreignKey({ columns: [table.workspaceId, table.brandId], foreignColumns: [brands.workspaceId, brands.id], name: "autopilot_settings_brand_tenant_fk" }).onDelete("cascade"),
+  ],
+);
+
+/** One video AutoPilot makes, from the topic to its place in the calendar. What became of the post is in the calendar entry. */
+export const autopilotItems = pgTable(
+  "autopilot_items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    brandId: uuid("brand_id"),
+    scheduledAt: timestamp("scheduled_at", { withTimezone: true }).notNull(),
+    status: text("status").$type<"planned" | "making" | "scheduled" | "failed" | "canceled">().notNull().default("planned"),
+    title: text("title").notNull(),
+    angle: text("angle").notNull(),
+    /** Why this topic was chosen, shown to the customer. */
+    reason: text("reason").notNull().default(""),
+    /** Failed attempts to write the script. */
+    attempts: integer("attempts").notNull().default(0),
+    /** What it waits for or why it failed, as a category. */
+    problem: text("problem"),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    episodeId: uuid("episode_id").references(() => storyEpisodes.id, { onDelete: "set null" }),
+    /** Null once the customer changed or deleted the entry: from then on it is theirs. */
+    calendarEntryId: uuid("calendar_entry_id").references(() => calendarEntries.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("autopilot_items_workspace_time_idx").on(table.workspaceId, table.scheduledAt),
+    uniqueIndex("autopilot_items_entry_uq").on(table.calendarEntryId),
+    foreignKey({ columns: [table.workspaceId, table.brandId], foreignColumns: [brands.workspaceId, brands.id], name: "autopilot_items_brand_tenant_fk" }).onDelete("cascade"),
+    check("autopilot_items_status_valid", sql`${table.status} in ('planned', 'making', 'scheduled', 'failed', 'canceled')`),
+  ],
+);
+
+/** Numbers of an account's own recent posts, as Instagram last reported them. Null means not reported, never zero. */
+export const instagramPosts = pgTable(
+  "instagram_posts",
+  {
+    accountId: uuid("account_id").notNull().references(() => socialAccounts.id, { onDelete: "cascade" }),
+    mediaId: text("media_id").notNull(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    title: text("title").notNull().default(""),
+    permalink: text("permalink"),
+    mediaType: text("media_type").notNull(),
+    postedAt: timestamp("posted_at", { withTimezone: true }).notNull(),
+    likes: integer("likes"),
+    comments: integer("comments"),
+    views: integer("views"),
+    reach: integer("reach"),
+    saved: integer("saved"),
+    shares: integer("shares"),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.mediaId], name: "instagram_posts_pk" }),
+    index("instagram_posts_workspace_time_idx").on(table.workspaceId, table.postedAt),
+  ],
+);
+
+/**
  * A paid plan of a workspace. No open row means the Free plan. A row is open until
  * it is `expired`; `canceled` keeps the plan until the period ends.
  */
@@ -887,6 +980,9 @@ export type StoryEpisode = typeof storyEpisodes.$inferSelect;
 export type Brand = typeof brands.$inferSelect;
 export type WorkspaceSettings = typeof workspaceSettings.$inferSelect;
 export type Workspace = typeof workspaces.$inferSelect;
+export type AutopilotSettings = typeof autopilotSettings.$inferSelect;
+export type AutopilotItem = typeof autopilotItems.$inferSelect;
+export type InstagramPost = typeof instagramPosts.$inferSelect;
 export type CreatorProfile = typeof creatorProfiles.$inferSelect;
 export type ContentIdea = typeof contentIdeas.$inferSelect;
 export type ContentDraft = typeof contentDrafts.$inferSelect;

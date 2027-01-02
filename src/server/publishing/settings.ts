@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { DEFAULT_TIME_ZONE } from "@/features/calendar/time";
 import { getDb } from "../db/client";
 import { isMissingTable } from "../db/errors";
-import { brands, calendarEntries, publicationEvents, publishingSettings, type CalendarEntry, type Publication } from "../db/schema";
+import { autopilotItems, autopilotSettings, brands, calendarEntries, publicationEvents, publishingSettings, type CalendarEntry, type Publication } from "../db/schema";
 import type { PublishAuthorization, PublishRequest } from "./policy";
 
 export type PublishingSettings = { /** False before the migration. */ ready: boolean; timeZone: string; mode: "manual" | "approval" };
@@ -40,6 +40,29 @@ export async function approvalPermission(entry: Approval | undefined, workspaceI
   return { mode, trigger: "scheduled", authorization };
 }
 
+/**
+ * A video AutoPilot placed in the calendar rests on the owner's rule, not on a review.
+ * Null for every other entry, also for one the customer has changed since.
+ */
+async function rulePermission(entry: Pick<CalendarEntry, "id" | "workspaceId">): Promise<Permission | null> {
+  try {
+    const [rule] = await getDb().select({ enabled: autopilotSettings.enabled, userId: autopilotSettings.enabledBy, accountId: autopilotSettings.accountId, brandId: autopilotItems.brandId })
+      .from(autopilotItems).innerJoin(autopilotSettings, eq(autopilotSettings.workspaceId, autopilotItems.workspaceId))
+      .where(and(eq(autopilotItems.workspaceId, entry.workspaceId), eq(autopilotItems.calendarEntryId, entry.id))).limit(1);
+    if (!rule) return null;
+    const { enabled, userId, accountId } = rule;
+    return {
+      mode: enabled ? "automatic" : "manual", trigger: "scheduled",
+      authorization: userId && accountId ? { kind: "rule", userId, accountId, enabled: enabled && !(await isBrandArchived(entry.workspaceId, rule.brandId)) } : null,
+    };
+  } catch (error) {
+    if (isMissingTable(error)) return null;
+    throw error;
+  }
+}
+
+export const entryPermission = async (entry: CalendarEntry): Promise<Permission> => (await rulePermission(entry)) ?? approvalPermission(entry, entry.workspaceId);
+
 /** The first event of a publication that came from the calendar. */
 export const SCHEDULED_EVENT = "scheduled";
 
@@ -49,7 +72,7 @@ export async function publicationPermission(row: Publication): Promise<Permissio
     .where(and(eq(publicationEvents.publicationId, row.id), eq(publicationEvents.event, "authorized"), eq(publicationEvents.detail, SCHEDULED_EVENT))).limit(1);
   if (scheduled) {
     const [entry] = await getDb().select().from(calendarEntries).where(and(eq(calendarEntries.workspaceId, row.workspaceId), eq(calendarEntries.publicationId, row.id))).limit(1);
-    return approvalPermission(entry, row.workspaceId);
+    return entry ? entryPermission(entry) : approvalPermission(undefined, row.workspaceId);
   }
   return {
     mode: "manual", trigger: "publish_now",

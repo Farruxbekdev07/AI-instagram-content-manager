@@ -266,7 +266,7 @@ export const contentRules: Evaluator = {
       const text = joined(series.logline, ...series.episodes.map(({ summary }) => summary));
       return report(judgeReadability(text, language), judgeSeries(series, language), ...shared(joined(series.title, text, ...series.episodes.map(({ title }) => title)), [text]));
     }
-    if (taskType === "story_episode") {
+    if (taskType === "story_episode" || taskType === "autopilot_script") {
       const episode = output as Episode;
       if (!episode.scenes.length) return null;
       const narration = episode.scenes.map((scene) => scene.narration).join("\n");

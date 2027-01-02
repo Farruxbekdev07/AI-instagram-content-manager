@@ -1,9 +1,10 @@
 import "server-only";
-import { and, asc, eq, gte, isNull, lt, ne, isNotNull } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lt, ne, isNotNull } from "drizzle-orm";
 import { readVideoPost, composeCaption, videoTitle } from "@/features/videos/post-content";
 import { brandOf, requireBrand, type BrandScope } from "./brands";
 import { getDb, type Transaction } from "./db/client";
-import { brands, calendarEntries, contentDrafts, publications, videoAssets, type CalendarEntry, type Publication } from "./db/schema";
+import { isMissingTable } from "./db/errors";
+import { autopilotItems, brands, calendarEntries, contentDrafts, publications, videoAssets, type CalendarEntry, type Publication } from "./db/schema";
 import { getInstagramConnection } from "./publishing/connection";
 import { checkInstagramContent } from "./publishing/instagram";
 import { checkPublishing, contentFingerprint, giveUpExpired, madeWithAi, postedBefore, publicationContent, publishingReady } from "./publishing/service";
@@ -60,6 +61,18 @@ export async function listEntries(workspaceId: string, { from, to, scope }: { fr
 export async function getEntry(workspaceId: string, id: string): Promise<EntryView | null> {
   const [row] = await select().where(own(workspaceId, id)).limit(1);
   return row ? view(row) : null;
+}
+
+/** Which of these entries AutoPilot made and still looks after. */
+export async function autopilotEntries(workspaceId: string, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  try {
+    const rows = await getDb().select({ id: autopilotItems.calendarEntryId }).from(autopilotItems).where(and(eq(autopilotItems.workspaceId, workspaceId), inArray(autopilotItems.calendarEntryId, ids)));
+    return new Set(rows.map(({ id }) => id!));
+  } catch (error) {
+    if (isMissingTable(error)) return new Set();
+    throw error;
+  }
 }
 
 /** A video as the form shows it. Approving covers exactly this text and file. */
@@ -128,6 +141,7 @@ export async function saveEntry(workspaceId: string, userId: string, id: string 
     if (!video || !isCompletedVideo(video)) throw new CalendarError("videoMissing");
   }
   await checkApproval(workspaceId, userId, id, brand, input);
+  const byAutopilot = id ? (await autopilotEntries(workspaceId, [id])).size > 0 : false;
 
   const { approval, ...plan } = input;
   const values = {
@@ -139,6 +153,8 @@ export async function saveEntry(workspaceId: string, userId: string, id: string 
     const { status } = await lockEntry(tx, workspaceId, id);
     if (["posting", "posted", "done"].includes(status)) throw new CalendarError("locked");
     await tx.update(calendarEntries).set(values).where(own(workspaceId, id));
+    // From here on the entry rests on what the customer just allowed, not on AutoPilot's rule.
+    if (byAutopilot) await tx.update(autopilotItems).set({ calendarEntryId: null }).where(and(eq(autopilotItems.workspaceId, workspaceId), eq(autopilotItems.calendarEntryId, id)));
     return id;
   });
 }

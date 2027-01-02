@@ -79,6 +79,33 @@ export const storySeriesSchema = z.object({
   episodes: list(z.object({ title: text(2, 140), summary: text(10, 800) }), 10).refine((items) => items.length >= 1, "Too few items."),
 });
 
+/** Unusable topics are dropped, like ideas. */
+export const autopilotPlanSchema = z.object({
+  topics: z.array(z.unknown())
+    .transform((items) => items.flatMap((item) => {
+      const parsed = z.object({ title: text(3, 140), angle: text(5, 800), reason: optionalText(400) }).safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    }))
+    .refine((topics) => topics.length > 0, "No usable topic."),
+});
+
+/** Every scene is a paid clip and a paid voice-over, so an automatic video stays short. */
+export const AUTOPILOT_SCENES = 5;
+/** Short enough that a scene with its characters always fits the prompt of a video model. */
+export const autopilotScriptSchema = z.object({
+  title: text(2, 140),
+  characters: list(z.object({ name: text(1, 60), role: optionalText(200), appearance: text(10, 250) }), 2),
+  scenes: list(z.object({
+    narration: text(2, 300),
+    onScreenText: optionalText(80),
+    visual: text(10, 500),
+    durationSeconds: z.coerce.number().transform((value) => Math.min(8, Math.max(4, Math.round(value)))),
+    characterNames: z.preprocess((value) => (Array.isArray(value) ? value.filter((item) => typeof item === "string").slice(0, 2) : []), z.array(z.string())),
+  }), AUTOPILOT_SCENES).refine((items) => items.length >= 3, "Too few scenes."),
+  caption: text(2, 1500),
+  hashtags: hashtagsSchema,
+});
+
 export const storyEpisodeSchema = z.object({
   scenes: list(z.object({
     narration: text(2, 600),

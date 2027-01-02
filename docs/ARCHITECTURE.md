@@ -11,7 +11,7 @@ Browser
         -> content, AI generation (Gemini adapter), video
      -> PostgreSQL via Drizzle
      -> private S3-compatible storage (presigned URLs)
-Trigger.dev schedules -> file cleanup, account deletion (hourly), due posts of the calendar (every 5 minutes)
+Trigger.dev schedules -> file cleanup, account deletion (hourly), due posts of the calendar (every 5 minutes), AutoPilot (every 10 minutes)
 ```
 All work runs inside a request.
 
@@ -87,6 +87,9 @@ Scene files no scene uses are deleted two days after their last change by the cl
 
 ## Content calendar
 `/calendar` shows planned posts by month, per brand or for all brands, in Uzbek, Russian or English. `server/calendar.ts` holds the rules, `features/calendar/time.ts` the time zones (no library). An entry keeps its plan when its draft or video is deleted. Posting at a time is part of the publishing module, see [PUBLISHING](PUBLISHING.md#calendar).
+
+## AutoPilot
+`src/server/autopilot` runs a whole channel when its owner allows it: `settings.ts` (choices, and what stands in the way), `stats.ts` (numbers of the account's posts), `engine.ts` (the steps). It adds no second way to generate or publish: it calls the story repository, the job runner, Reel assembly and the calendar. The state is in `autopilot_items`, so a round can stop anywhere and the next one goes on; job keys keep a repeated round from paying twice. One round at a time per workspace, with at most one text request. Behaviour and rules: [PUBLISHING](PUBLISHING.md#autopilot).
 
 ## Video trimming
 `src/server/video-edit.ts` makes a trimmed copy; the original never changes. The new `video_assets` row, with status `processing`, is itself the job: `metadata.edit` names the source and the range, and the size reserved counts against the quota. The Trigger.dev task `video-edit` encodes it again with FFmpeg (`src/server/reels/trim.ts`): an exact cut, H.264 and AAC, 30 fps, at most 1920 pixels a side and 180 seconds, without an edit list. One at a time per workspace; deleting the row cancels it. HDR recordings are not converted specially, so their colors can look paler.

@@ -16,13 +16,15 @@ import { contentRules } from "./content-rules";
 import { evaluateOutput, toReport, type EvaluationContext, type Evaluator, type QualityRecord } from "./evaluation";
 import { generateJson, type RoutingRecord } from "./orchestrator";
 import { BRAND_PROMPT_VERSION, LANGUAGES, PROMPTS, type ContentFormat, type Language } from "./prompts/registry";
-import { contentSchema, ideaSchema } from "./prompts/schemas";
+import { autopilotPlanSchema, autopilotScriptSchema, contentSchema, ideaSchema } from "./prompts/schemas";
 import { AiRoutingError, planRoute, type RoutePlan } from "./routing";
 import { modelKey } from "./model-registry";
 import type { TaskType } from "./core/types";
 
 export type GeneratedIdea = z.infer<typeof ideaSchema>;
 export type GeneratedContent = z.infer<typeof contentSchema>;
+export type AutopilotTopic = z.infer<typeof autopilotPlanSchema>["topics"][number];
+export type AutopilotScript = z.infer<typeof autopilotScriptSchema>;
 export type { ContentFormat };
 
 type PromptProfile = { niche: string; subNiches?: string[]; targetAudience: { description: string; painPoints: string[] }; goals: string[]; language: string; tone: string; preferredFormats: string[]; constraints?: string[] };
@@ -303,4 +305,39 @@ export async function generateStoryEpisode(input: {
     toOutput: (data) => data,
   });
   return { ...output, runId };
+}
+
+/** What a post reached, as far as Instagram reports it. */
+export type PostResult = { title: string; views?: number; reach?: number; likes?: number; comments?: number; saved?: number; shares?: number };
+type AutopilotInput = { workspaceId: string; brand?: Brand | null; profile: PromptProfile; direction: string; language: Language; correlationId: string; requestKey: string };
+
+/** Chooses the topics of the next videos. `deliver` stores them, so a plan that was not stored is not charged. */
+export async function planAutopilotTopics(input: AutopilotInput & { count: number; earlierTopics: string[]; strongPosts: PostResult[]; weakPosts: PostResult[]; deliver: (topics: AutopilotTopic[]) => Promise<void> }) {
+  const prompt = PROMPTS.autopilotPlan;
+  const { direction, earlierTopics, strongPosts, weakPosts, deliver } = input;
+  return runGeneration({
+    ...input,
+    taskType: "autopilot_plan",
+    prompt,
+    userPrompt: prompt.build({ count: input.count, language: input.language, context: { ...voice(input.profile, input.brand), ...(direction ? { direction } : {}), earlierTopics, ...(strongPosts.length ? { strongPosts, weakPosts } : {}) } }),
+    maxOutputTokens: prompt.maxOutputTokens(input.count),
+    toOutput: (data) => ({ topics: data.topics.slice(0, input.count) }),
+    deliver: ({ topics }) => deliver(topics),
+  });
+}
+
+/** Writes one whole video: scenes, voice-over, caption and hashtags. */
+export async function writeAutopilotScript(input: AutopilotInput & { topic: { title: string; angle: string }; deliver: (script: AutopilotScript) => Promise<void> }) {
+  const prompt = PROMPTS.autopilotScript;
+  const { direction, topic, deliver } = input;
+  return runGeneration({
+    ...input,
+    taskType: "autopilot_script",
+    prompt,
+    brief: { topic: topic.title, audience: input.brand ? input.brand.targetAudience : input.profile.targetAudience.description },
+    userPrompt: prompt.build({ language: input.language, context: { ...voice(input.profile, input.brand), ...(direction ? { direction } : {}), topic } }),
+    maxOutputTokens: prompt.maxOutputTokens(),
+    toOutput: (data) => data,
+    deliver,
+  });
 }

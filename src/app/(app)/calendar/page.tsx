@@ -5,8 +5,9 @@ import { reasonText, STATUS_STYLE } from "@/features/calendar/reasons";
 import { addDays, addMonths, dayStart, isMonth, monthDays, toLocal } from "@/features/calendar/time";
 import { LanguageSwitch } from "@/features/i18n/language-switch";
 import { fill, MESSAGES } from "@/features/i18n/messages";
+import { getAutopilot } from "@/server/autopilot/settings";
 import { getBrandState } from "@/server/brands";
-import { getCalendarAccount, listEntries, type EntryView } from "@/server/calendar";
+import { autopilotEntries, getCalendarAccount, listEntries, type EntryView } from "@/server/calendar";
 import { workspaceOwnerIds } from "@/server/publishing/connection";
 import { getPublishingSettings } from "@/server/publishing/settings";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
@@ -37,6 +38,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     listEntries(workspace.id, { from: new Date(now.getTime() - ATTENTION_DAYS * 24 * 60 * 60_000), to: now, scope: shown }),
     getCalendarAccount(workspace.id), workspaceOwnerIds(workspace.id),
   ]);
+  const autopilotOn = Boolean((await getAutopilot(workspace.id)).settings?.enabled);
+  const byAutopilot = mode === "manual" ? await autopilotEntries(workspace.id, entries.map(({ id }) => id)) : new Set<string>();
   const attention = recent.filter(({ status }) => ATTENTION.includes(status));
   const byDay = Map.groupBy(entries, ({ scheduledAt }) => toLocal(scheduledAt, timeZone).slice(0, 10));
   // Days are calendar dates here, so they are formatted as UTC.
@@ -53,7 +56,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     {entries.some(({ status }) => status === "posting") && <RefreshWhilePosting />}
     <div className="mb-5"><LanguageSwitch language={language} /></div>
     <header className="mb-7 flex flex-wrap items-end justify-between gap-4"><div className="max-w-2xl"><h1 className="text-3xl font-semibold tracking-tight">{t.title}</h1><p className="mt-2 text-sm text-muted">{t.intro}</p></div><Link href="/calendar/new" className="inline-flex items-center gap-2 rounded-xl bg-ink px-4 py-3 text-sm font-medium text-white"><Plus size={16} aria-hidden />{t.add}</Link></header>
-    {mode === "manual" && entries.some(({ status }) => status === "scheduled") && <p role="status" className="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm">{t.autoOffWarning}</p>}
+    {mode === "manual" && entries.some(({ id, status }) => status === "scheduled" && !byAutopilot.has(id)) && <p role="status" className="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm">{t.autoOffWarning}</p>}
     {attention.length > 0 && <section className="mb-6 rounded-2xl border border-line bg-white p-5"><h2 className="font-semibold">{t.attention}</h2><ul className="mt-3 divide-y divide-line">{attention.slice(-10).map((entry) => <li key={entry.id} className="py-3 text-sm"><Link href={`/calendar/${entry.id}`} className="break-words font-medium hover:underline">{entry.title}</Link><p className="mt-1 text-xs text-muted">{long(toLocal(entry.scheduledAt, timeZone).slice(0, 10))}, {time(entry)} · {reasonText(entry, MESSAGES[language]) ?? t.status[entry.status]}</p></li>)}</ul></section>}
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-2"><Link href={link(addMonths(month, -1))} aria-label={t.previous} className={arrow}><ChevronLeft size={18} aria-hidden /></Link><h2 className="min-w-36 text-center font-semibold first-letter:uppercase">{format(`${month}-01`, { month: "long", year: "numeric" })}</h2><Link href={link(addMonths(month, 1))} aria-label={t.next} className={arrow}><ChevronRight size={18} aria-hidden /></Link>{month !== today.slice(0, 7) && <Link href={link(today.slice(0, 7))} className="px-2 text-sm font-semibold text-brand">{t.today}</Link>}</div>
@@ -76,7 +79,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 
     <section className="mt-8 grid gap-6 rounded-2xl border border-line bg-white p-6 sm:grid-cols-2">
       <TimeZoneForm key={timeZone} timeZone={timeZone} zones={[...new Set([timeZone, ...Intl.supportedValuesOf("timeZone")])].sort()} language={language} />
-      <div className="text-sm"><h2 className="font-medium">{t.auto}</h2>{account || mode === "approval" ? <><p className="mb-3 mt-2 text-muted">{mode === "approval" ? t.autoOn : t.autoOff}</p>{owners.includes(user.id) && <AutomationSwitch on={mode === "approval"} language={language} />}</> : <p className="mt-2 text-muted">{t.byHand}</p>}</div>
+      <div className="text-sm"><h2 className="font-medium">{t.auto}</h2>{account || mode === "approval" ? <><p className="mb-3 mt-2 text-muted">{mode === "approval" ? t.autoOn : t.autoOff}</p>{owners.includes(user.id) && <AutomationSwitch on={mode === "approval"} language={language} />}</> : <p className="mt-2 text-muted">{t.byHand}</p>}{autopilotOn && <p className="mt-3 text-muted">{MESSAGES[language].autopilot.calendarNote} <Link href="/settings#autopilot" className="font-medium text-brand">{MESSAGES[language].autopilot.setUp}</Link></p>}</div>
     </section>
   </div>;
 }

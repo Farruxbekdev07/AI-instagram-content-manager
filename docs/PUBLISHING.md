@@ -1,6 +1,6 @@
 # Social publishing and automation
 
-**Status: connecting an account, Publish Now and the calendar with scheduled posts are built and tested against a fake Instagram only. No request was ever sent to Meta.** The screens stay switched off until the [settings](#setting-it-up) exist. Rules, automatic mode and agents (`src/server/agents/registry.ts`) are not built.
+**Status: connecting an account, Publish Now, the calendar with scheduled posts and [AutoPilot](#autopilot) are built and tested against a fake Instagram only. No request was ever sent to Meta.** The screens stay switched off until the [settings](#setting-it-up) exist. Agents (`src/server/agents/registry.ts`) are not built.
 
 | Part | File |
 |---|---|
@@ -24,7 +24,7 @@ Product names: `manual` is Manual, `approval` is Copilot, `automatic` is AutoPil
 | `approval` | yes | yes | no |
 | `automatic` | yes | yes | yes |
 
-Turning automation off stops everything scheduled, including approved items and a post that is being prepared. An item whose time comes meanwhile is marked as not posted; it is not made up for later, because the moment has passed. It can be planned again or published with Publish Now. `automatic` is not offered yet.
+Turning automation off stops everything scheduled, including approved items and a post that is being prepared. An item whose time comes meanwhile is marked as not posted; it is not made up for later, because the moment has passed. It can be planned again or published with Publish Now. `automatic` holds only for the posts of AutoPilot, while it is on.
 
 ## Rules that must always hold
 1. Nothing is published without a recorded authorization from a workspace owner for that account. No agent or model output can create one.
@@ -52,7 +52,12 @@ With `drizzle/0013_content_calendar.sql`:
 - `publishing_settings`: mode and time zone of a workspace. No row means `manual` and Asia/Tashkent.
 - `calendar_entries`: one planned post with its time, brand, draft or video, and the approval: who, which account, which fingerprint.
 
-Rules will add `publishing_rules`. All rows go with the workspace when an account is deleted.
+With `drizzle/0014_autopilot.sql`:
+- `autopilot_settings`: one row per workspace: on or off, who allowed it and for which account, direction, brand, language, style, voice, days and time.
+- `autopilot_items`: one planned video: topic, posting time, state, and links to its story, video and calendar entry.
+- `instagram_posts`: the last numbers of the account's own posts.
+
+All rows go with the workspace when an account is deleted.
 
 ## Tokens
 - Sign-in uses a one-time `state` in an HTTP-only cookie tied to the workspace. Only a workspace owner can connect, disconnect or publish.
@@ -83,6 +88,27 @@ Times are stored as moments and shown in the workspace's time zone. A post appea
 
 Not built: notifications (the calendar lists what needs attention), moving by drag and drop, repeating entries.
 
+## AutoPilot
+Off by default. An owner turns it on under **Settings → AutoPilot**, with a separate consent that names the Instagram account; `/autopilot` shows the plan, problems and results. The Trigger.dev schedule `autopilot` runs every 10 minutes and `server/autopilot/engine.ts` moves each workspace on by small steps, using the same parts a person uses:
+
+1. **Results.** Once a day it reads the account's own posts: likes and comments, plus views and reach when allowed (see below).
+2. **Topics.** It plans 7 days ahead for the chosen days and time. The model gets the channel's direction, profile or brand, earlier topics, and its strongest and weakest posts.
+3. **Script**, from 48 hours before posting: a story of one episode with up to 5 scenes, a caption and hashtags.
+4. **Clips and voices** for each scene, then the **Reel**.
+5. **Calendar.** The Reel becomes a calendar entry with the AI label, and is posted at its time like any other.
+
+**Topics are not live trend research.** Google's terms for grounding with Search do not allow storing and processing its results in such a pipeline (read 2027-01-02), so it is not used. The model is told that it does not know current trends.
+
+Rules:
+- The authorization is a **rule** of the owner (`{ kind: "rule" }`) for one account. It is asked again right before posting. Turning AutoPilot off, connecting another account or losing the owner role stops posting at once. Clips already ordered are finished.
+- A post that missed its time because of that moves to the next free time when AutoPilot works again.
+- Changing its calendar entry makes the post the customer's own; it then needs their approval. A topic can be skipped until its video is finished.
+- **Spending:** credits, budgets and daily limits apply as for manual work. When one is reached, it waits. A clip or voice is tried twice at most, a script five times. After 3 failed videos in a row it turns itself off and says why.
+- New direction, brand, language, days or time replace the topics that have cost nothing yet.
+- Stories made by it are deleted 14 days after posting; the videos stay in the library.
+
+Views and reach need one more permission: add `instagram_business_manage_insights` to the Meta app, set `META_INSIGHTS_ENABLED=true` on Railway and connect the account again. Without it AutoPilot compares likes and comments. Meta's numbers can be two days late. That the list of posts answers as expected was not tried with a real account.
+
 ## Instagram API
 Instagram API with Instagram Login, `v27.0`, read on 2027-01-01 in Meta's documentation ([login](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/business-login), [publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing), [errors](https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/error-codes)).
 - Professional accounts only. Scopes: `instagram_business_basic` and `instagram_business_content_publish`.
@@ -102,8 +128,8 @@ All by the user. Never send a secret in chat.
 3. Add your own Instagram account to the app's roles. It must be a public professional account. Accounts with a role can be used **without review**.
 4. Apply migration `0008`.
 5. Create a key: `node -e "console.log('v1:' + require('crypto').randomBytes(32).toString('base64'))"`.
-6. Railway: `META_APP_ID` and `META_APP_SECRET` (the **Instagram** app ID and secret from that page), `META_REDIRECT_URI` (exactly the address from step 2) and `SOCIAL_TOKEN_KEYS`. Trigger.dev: the same `SOCIAL_TOKEN_KEYS`, nothing else.
-7. Apply migration `0013` for the calendar. Deploy, connect the account and publish one test video, then schedule one.
+6. Railway: `META_APP_ID` and `META_APP_SECRET` (the **Instagram** app ID and secret from that page), `META_REDIRECT_URI` (exactly the address from step 2) and `SOCIAL_TOKEN_KEYS`. Trigger.dev: the same `SOCIAL_TOKEN_KEYS`. AutoPilot also needs the three `META_` values there, and everything text, clips, voices and Reels need ([OPERATIONS_LIMITS](OPERATIONS_LIMITS.md#autopilot)).
+7. Apply migration `0013` for the calendar. Deploy, connect the account and publish one test video, then schedule one. Apply `0014` for AutoPilot.
 
 **For other people's accounts** Meta requires Advanced Access, which means:
 - business verification;
@@ -117,4 +143,4 @@ Only videos can be posted: there are no single images, carousels or stories, and
 ## Milestones
 1. **Connect and Publish Now:** built for Reels; the Meta app and a real post are open.
 2. **Schedule with approval:** calendar, approvals and scheduled jobs are built; notifications and a real scheduled post are open.
-3. **Automation:** rules, automatic mode with explicit opt-in, monitoring, carousels and stories.
+3. **Automation:** AutoPilot with explicit opt-in is built; a real run, notifications, carousels and stories are open.

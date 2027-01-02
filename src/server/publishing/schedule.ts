@@ -6,7 +6,7 @@ import { calendarEntries, publicationEvents, publications, type CalendarEntry } 
 import { publicationQueue, type PublicationQueue } from "../jobs/queue";
 import { logger } from "../logger";
 import { checkPublishing, dispatchPublication, giveUpExpired, postedBefore } from "./service";
-import { approvalPermission, isBrandArchived, SCHEDULED_EVENT } from "./settings";
+import { entryPermission, isBrandArchived, SCHEDULED_EVENT } from "./settings";
 
 /** Later than this the moment has passed, for example after an outage, and the owner decides again. */
 export const LATEST_START_MS = 2 * 60 * 60_000;
@@ -26,7 +26,7 @@ async function start(entry: CalendarEntry, now: Date, queue: PublicationQueue): 
   if (await isBrandArchived(workspaceId, entry.brandId)) return refuse(entry, "brand_archived");
   if (!accountId || !fingerprint) return refuse(entry, "account_not_active");
   await giveUpExpired(workspaceId);
-  const allowed = await checkPublishing({ workspaceId, accountId, videoAssetId: entry.videoAssetId, aiLabel: entry.aiLabel }, await approvalPermission(entry, workspaceId));
+  const allowed = await checkPublishing({ workspaceId, accountId, videoAssetId: entry.videoAssetId, aiLabel: entry.aiLabel }, await entryPermission(entry));
   if ("refused" in allowed) return refuse(entry, allowed.refused);
   if (!entry.repeat && (await postedBefore(workspaceId, accountId, fingerprint))) return refuse(entry, "already_posted");
 

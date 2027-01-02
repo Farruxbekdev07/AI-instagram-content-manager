@@ -4,6 +4,7 @@ Updated 2027-01-02, evening. Marks: **[now]** checked while writing, **[earlier]
 Re-check anything that can change (deploys, provider state, prices) before relying on it.
 
 **In short**
+- New: **AutoPilot** ([PUBLISHING](PUBLISHING.md#autopilot)): switched on in Settings, it chooses topics, writes the script, makes clips, voices and the Reel, and posts by the calendar. Off by default. Tested with a local PostgreSQL and stand-ins for Gemini, fal.ai, storage and Instagram; **never run for real**. Needs migrations `0013` and `0014` (**not applied yet**) and every service set up in Trigger.dev too. No live trend research, because Google's terms do not allow it here.
 - New: **content calendar and scheduled posting** ([PUBLISHING](PUBLISHING.md#calendar)). Planning works without Instagram; automatic posting needs the Meta app and is off by default. Needs migration `0013`, **not applied yet**; until then the page says so. Tested with a local PostgreSQL, a fake Instagram and a local copy of the site. Nothing of it was seen on staging. The user wants manual checks on staging left for the end of development.
 - New: **onboarding, and brands or clients** ([ARCHITECTURE](ARCHITECTURE.md#onboarding-and-brands)). Migration `0012` is applied on staging [user], and the brand menu appeared there. Seen on staging [now]: an existing account skips the onboarding, creating brands with validation, separate lists, and saving from an older tab files the draft under the right brand. That check also found a bug, fixed afterwards: the page of the older tab started over for the other brand, so the customer did not see the saved draft. Onboarding of a new account and AI with a brand are [unverified] there.
 - New: **plans, customer credits, orders and checkout** ([BILLING](BILLING.md)), off until `BILLING_ENABLED=true`. The code is on staging, switched off; its migrations were applied with `0012` [user].
@@ -34,8 +35,8 @@ AI Instagram Video Studio for creators in Uzbekistan and Central Asia: idea → 
 Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMITS.md), [DATABASE_SCHEMA](DATABASE_SCHEMA.md), [ROADMAP](ROADMAP.md), [PUBLISHING](PUBLISHING.md).
 
 ## 2. Git state [now]
-- Branch `feat/mvp-foundation`. Latest code commit: "feat: add content calendar and scheduled posts", after `ea6a458`, whose CI and deployments succeeded. Pushed with the user's approval, because a push deploys staging.
-- 52 commits ahead of `origin/main`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own. No open PR, stash or extra worktree.
+- Branch `feat/mvp-foundation`. Latest code commit: "feat: add AutoPilot", after `a60bc6d` (content calendar). Pushed with the user's approval, because a push deploys staging.
+- 53 commits ahead of `origin/main`. `main` has 2 merge commits (PRs #1 and #2 of this branch) that the branch lacks; they contain no content of their own. No open PR, stash or extra worktree.
 - **Uncommitted, all to be left alone:**
   - `.env.example`: one blank line added (the user's).
   - `.claude/`, `.mcp.json`, `CLAUDE.md`: untracked Trigger.dev agent setup (the user's).
@@ -65,7 +66,8 @@ Read next: [ARCHITECTURE](ARCHITECTURE.md), [OPERATIONS_LIMITS](OPERATIONS_LIMIT
 | Onboarding | Done, local PostgreSQL | On staging; a new account is [unverified] |
 | Brands and clients: pages, switching, content, AI context | Done, local PostgreSQL, mocked Gemini | Pages and switching work [now]; AI [unverified] |
 | Content calendar, scheduled posts | Done against a fake Instagram | Needs `0013`; posting also needs the Meta app |
-| AutoPilot rules, analytics, Click | Not built | – |
+| AutoPilot, with numbers of own posts | Done against stand-ins | Needs `0013`, `0014`, the Meta app, fal.ai and Gemini; never run |
+| Full analytics, Click | Not built | – |
 | Generated voice-over (Gemini TTS) | Done against mocks | Hidden until its price is set; never run |
 | Background music in Reels | Done, real FFmpeg locally | Works at "Loud": a 4-second tone repeated to the end, 10 dB quieter under the voice, and the choice was remembered (2027-01-02). Soft and Medium, and real music: [unverified] |
 | Trim a video, save it as MP4 | Done, real FFmpeg locally | Works: 2.5 to 6.0 s of a silent Reel, frames match (2027-01-02). Sound, MOV and WebM: [unverified] |
@@ -119,6 +121,7 @@ Fourteen migrations, `0000` to `0013`; `db:check` passes [now]. 33 tables:
 - Billing (`0009`): `subscriptions`, `credit_accounts`, `credit_ledger`, `credit_charges`, `billing_events`; `payment_orders` (`0010`) and `payme_transactions` (`0011`)
 - Brands and onboarding (`0012`): `brands`, `brand_content`, `workspace_settings`
 - Calendar (`0013`, not applied yet): `calendar_entries`, `publishing_settings`
+- AutoPilot (`0014`, not applied yet): `autopilot_settings`, `autopilot_items`, `instagram_posts`
 - Operations: `generation_runs`, `generation_jobs`, `ai_usage`, `ai_usage_units`, `rate_limit_counters`
 
 **Staging:** the user applied all pending migrations, `0008` to `0012`, on 2027-01-02 [user]; only the effect of `0012` was seen. The features that need `0006` and `0007` work there [earlier]; the journal table itself was not read. **Production database:** state unknown; do not touch.
@@ -203,7 +206,7 @@ The Trigger.dev environment needs its own `DATABASE_URL`, `S3_*`, the budgets an
 
 **Only the user can do**
 1. Look in Sentry for `unhandled_request_error` (`TypeError`, 2027-01-02 05:51 UTC). If it is missing, check `SENTRY_DSN` in the staging environment. Deployments work again when started by hand; choose the long-term host before launch.
-2. Apply migration `0013`, then follow "Checking the calendar on staging" in [LOCAL_TESTING](LOCAL_TESTING.md). Try the onboarding with a new account on staging, step 7 of [LOCAL_TESTING](LOCAL_TESTING.md#checking-onboarding-and-brands-on-staging). Then decide the plan contents and prices, and follow [BILLING](BILLING.md#turning-it-on).
+2. Apply migrations `0013` and `0014`, then follow "Checking the calendar on staging" and "Checking AutoPilot on staging" in [LOCAL_TESTING](LOCAL_TESTING.md). Try the onboarding with a new account on staging, step 7 of [LOCAL_TESTING](LOCAL_TESTING.md#checking-onboarding-and-brands-on-staging). Then decide the plan contents and prices, and follow [BILLING](BILLING.md#turning-it-on).
 3. Ask Payme which product the contract covers and for the test keys ([BILLING](BILLING.md#payme)). The sandbox run needs the user's approval.
 4. Create the Meta app and follow [PUBLISHING](PUBLISHING.md#setting-it-up). The owner's own account needs no review; other people's accounts need review and business verification.
 5. Check `AI_MODEL_PRICES` in Railway and Trigger.dev against the 2027 prices, and set `GEMINI_API_KEY` and the voice price in Trigger.dev ([OPERATIONS_LIMITS](OPERATIONS_LIMITS.md)).

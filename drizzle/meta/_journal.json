@@ -99,6 +99,13 @@
       "when": 1798911741102,
       "tag": "0013_content_calendar",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798913417586,
+      "tag": "0014_autopilot",
+      "breakpoints": true
     }
   ]
 }

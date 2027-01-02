@@ -105,3 +105,8 @@ AI_MODEL_PRICES={...text model prices...,"fal-ai/pixverse/v5.6/text-to-video":{"
 fal prices these per video, and this system per second, so set the **highest** per-second rate among the enabled options: 0.05 covers the no-audio prices for 5 and 8 seconds at 540p and 720p (at most $0.40 for 8 s). Shorter or lower-resolution videos are then recorded above what fal bills. Adding 1080p needs a higher rate.
 
 Charges are recorded as: not billed when the submission is refused, when the request is removed from the queue, or when fal reports a server-side failure; billed otherwise, including unclear cases. Compare with fal's usage page: how fal bills rejected or cancelled requests is not fully documented.
+
+## AutoPilot
+It runs in Trigger.dev, so that environment needs the same values as Railway: `GEMINI_API_KEY`, `FAL_*` (9:16 must be among the aspect ratios), `S3_*`, `META_*`, `SOCIAL_TOKEN_KEYS`, `AI_MODEL_PRICES`, the budgets, `AI_DAILY_JOB_LIMIT` and the billing switches. If one of the needed settings is missing, AutoPilot waits and the log names it (`autopilot_not_configured`).
+
+One video is up to 5 clips, 5 voices and 1 script, plus a shared request for topics. With `AI_DAILY_JOB_LIMIT` at 10, that is about two videos a day, fewer when the customer makes clips too. **Set a budget before the first real run:** it is the only hard stop on cost besides turning AutoPilot off.

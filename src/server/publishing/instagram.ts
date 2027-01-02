@@ -10,6 +10,11 @@ const MAX_VIDEO_BYTES = 300 * 1024 * 1024;
 const TIMEOUT_MS = 30_000;
 export const INSTAGRAM_SCOPES = ["instagram_business_basic", "instagram_business_content_publish"] as const;
 
+/** Optional: lets AutoPilot see views and reach. Without it only likes and comments are known. */
+export const INSIGHTS_SCOPE = "instagram_business_manage_insights";
+/** Asked for only once the operator has added the permission to the Meta app; before that Instagram would refuse the whole connection. */
+const requestedScopes = () => [...INSTAGRAM_SCOPES, ...(process.env.META_INSIGHTS_ENABLED === "true" ? [INSIGHTS_SCOPE] : [])];
+
 /**
  * `auth`: the connection no longer works. `rejected`: a clear no, repeating will
  * not help. `unclear`: no usable answer, so the request may have had its effect.
@@ -77,7 +82,7 @@ async function call(url: string, fields: Record<string, string>, method: "GET" |
 export function authorizeUrl(state: string): string {
   const config = settings();
   if (!config) throw new Error("Instagram is not configured.");
-  return `https://www.instagram.com/oauth/authorize?${new URLSearchParams({ client_id: config.appId, redirect_uri: config.redirectUri, response_type: "code", scope: INSTAGRAM_SCOPES.join(","), state })}`;
+  return `https://www.instagram.com/oauth/authorize?${new URLSearchParams({ client_id: config.appId, redirect_uri: config.redirectUri, response_type: "code", scope: requestedScopes().join(","), state })}`;
 }
 
 export type InstagramIdentity = { platformAccountId: string; username: string; scopes: string[]; token: string; expiresAt: Date };
@@ -109,6 +114,31 @@ export async function exchangeCode(code: string): Promise<InstagramIdentity> {
 
 /** Only works for a token at least a day old that has not expired. */
 export const refreshToken = async (token: string) => longLived(await call(`${GRAPH}/refresh_access_token`, { grant_type: "ig_refresh_token", access_token: token }));
+
+export type OwnMedia = { mediaId: string; caption: string; permalink: string | null; mediaType: string; postedAt: Date; likes: number | null; comments: number | null };
+const amount = (value: unknown) => (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null);
+
+/** The account's latest posts. Instagram leaves out likes when the owner hides them, and may leave out the caption. */
+export async function listOwnMedia({ platformAccountId, token }: { platformAccountId: string; token: string }, limit: number): Promise<OwnMedia[]> {
+  const body = await call(`${GRAPH}/${VERSION}/${platformAccountId}/media`, { fields: "id,caption,media_type,permalink,timestamp,like_count,comments_count", limit: String(limit), access_token: token });
+  return (Array.isArray(body.data) ? body.data : []).map(record).flatMap((item) => {
+    const mediaId = text(item.id);
+    // "+0000" is written without a colon, which not every parser accepts.
+    const postedAt = new Date((text(item.timestamp) ?? "").replace(/([+-]\d{2})(\d{2})$/, "$1:$2"));
+    if (!mediaId || !/^\d+$/.test(mediaId) || Number.isNaN(postedAt.getTime())) return [];
+    const permalink = text(item.permalink);
+    return [{ mediaId, postedAt, caption: text(item.caption) ?? "", permalink: permalink?.startsWith("https://") ? permalink : null, mediaType: text(item.media_type) ?? "", likes: amount(item.like_count), comments: amount(item.comments_count) }];
+  }).slice(0, limit);
+}
+
+export type MediaInsights = { views: number | null; reach: number | null; saved: number | null; shares: number | null };
+
+/** Needs `INSIGHTS_SCOPE`. A number Instagram does not report stays null. */
+export async function readMediaInsights(token: string, mediaId: string): Promise<MediaInsights> {
+  const body = await call(`${GRAPH}/${VERSION}/${mediaId}/insights`, { metric: "views,reach,saved,shares", access_token: token });
+  const values = new Map((Array.isArray(body.data) ? body.data : []).map(record).map((metric) => [metric.name, amount(record(Array.isArray(metric.values) ? metric.values[0] : null).value)]));
+  return { views: values.get("views") ?? null, reach: values.get("reach") ?? null, saved: values.get("saved") ?? null, shares: values.get("shares") ?? null };
+}
 
 /** Problems to show before anything is sent; empty means acceptable. */
 export function checkInstagramContent({ caption, media }: PublicationContent): string[] {

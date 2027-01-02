@@ -13,6 +13,7 @@ export const RATE_LIMITS = {
   voiceGenerations: { max: 30, windowMs: tenMinutes },
   brandWrites: { max: 30, windowMs: tenMinutes },
   calendarWrites: { max: 60, windowMs: tenMinutes },
+  autopilotWrites: { max: 30, windowMs: tenMinutes },
   storyWrites: { max: 60, windowMs: tenMinutes },
   videoEdits: { max: 10, windowMs: tenMinutes },
   checkouts: { max: 20, windowMs: tenMinutes },

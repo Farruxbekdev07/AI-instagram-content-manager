@@ -1,6 +1,6 @@
 import type { ContentLanguage } from "@/server/db/schema";
 
-/** Texts of the onboarding, the brand pages, the brand menu and the calendar. The rest of the app is in English. */
+/** Texts of the onboarding, the brand pages, the brand menu, the calendar and AutoPilot. The rest of the app is in English. */
 
 export const UI_LANGUAGES = ["uz", "ru", "en"] as const satisfies readonly ContentLanguage[];
 /** Each language in its own words, the same everywhere. */
@@ -85,6 +85,29 @@ const en = {
       unavailable: "Instagram did not answer or could not process the video in time. Nothing was posted.", rejected: "Instagram did not accept this video or its text.", other: "The video could not be posted.", unknown: "Instagram did not confirm the result, so the video may already be public. Check your profile.", canceled: "You canceled it before it was posted.",
     },
   },
+  autopilot: {
+    title: "AutoPilot", intro: "Runs your Instagram channel by itself: chooses topics, writes scripts, makes the clips and voice-over, and posts the finished Reels by the calendar.",
+    notReady: "AutoPilot is not ready on this server yet.", on: "On", off: "Off", open: "Plan and statistics", setUp: "AutoPilot settings", turnOn: "Turn on AutoPilot", turnOff: "Turn off AutoPilot", save: "Save changes",
+    offHint: "Turning it off stops new work and posting at once. Clips already ordered are still finished.", ownerOnly: "Only the workspace owner can change AutoPilot.",
+    consent: "I allow AutoPilot to make videos and post them publicly to @{name} without my review. Every video uses credits or paid AI services.", consentNeeded: "Confirm the permission below to turn AutoPilot on.", noAccount: "Connect an Instagram account below first.",
+    brand: "Make videos for", ownContent: "My own channel (creator profile)", direction: "What the channel is about", directionHint: "Topics to cover or avoid, what to offer. The profile or brand is used as well.", directionError: "Use up to 1,000 characters.",
+    language: "Language of the videos", style: "Visual style", voice: "Narrator", days: "Posting days", daysError: "Choose at least one day.", time: "Posting time", timeError: "Choose a time.", zoneNote: "Time zone: {zone}. Change it in the calendar.",
+    aiNote: "Posts are labelled as made with AI. Stories behind the videos are removed 14 days after posting; the videos stay in your library.",
+    blockers: {
+      server: "AutoPilot is not fully set up on this server yet: text, video, voice-over, Reel assembly and Instagram posting must all work.", instagram: "Connect an Instagram account in Settings.", account: "The Instagram account changed. Turn AutoPilot on again to allow the new one.",
+      owner: "The person who turned AutoPilot on is no longer an owner. An owner has to turn it on again.", brand: "The brand was archived. Choose another one.", direction: "Write what the channel is about, or fill in the niche of the profile or brand.",
+    },
+    waiting: "AutoPilot is on, but it cannot work right now:", plan: "Plan", planEmpty: "No videos are planned yet. Topics appear here within about 10 minutes after AutoPilot is turned on.", planEmptyOff: "Turn on AutoPilot in Settings to plan videos.",
+    why: "Why this topic", story: "Open the story", entry: "Open in the calendar", skip: "Skip", skipConfirm: "Skip this video? Work already paid for is not refunded.", skipLate: "This video is finished or was skipped already. Reload the page.",
+    status: { planned: "Topic chosen", making: "Being made", scheduled: "Ready to post", yours: "Changed by you", failed: "Could not be made" },
+    problems: {
+      credits: "Waiting for credits.", budget: "Waiting: the AI spending limit is reached.", daily_limit: "Waiting: today's AI limit is reached.", busy: "Waiting: the service is busy.", server: "Waiting: a service is not set up.", provider: "The AI service did not answer. It will be tried again.", storage: "Waiting: the storage is full. Delete videos or stories you no longer need.", other: "Something went wrong. It will be tried again.",
+      script: "The script could not be written.", clip: "A clip could not be made.", voice: "A voice-over could not be made.", reel: "The Reel could not be assembled.", deleted: "The story or video was deleted.", timed_out: "It could not be finished in time.", no_time: "No posting time was free.", stopped: "AutoPilot stopped by itself because three videos in a row could not be made. Check the reasons below before turning it on again.",
+    },
+    stats: "Results on Instagram", statsHint: "AutoPilot compares these numbers when it chooses topics. They can be up to two days late.", statsEmpty: "No numbers yet. They are read once a day while AutoPilot is on.", statsLimited: "Only likes and comments are available. Views and reach need an extra permission from Instagram.",
+    post: "Post title", date: "Posted on", views: "Views", reach: "Reach", likes: "Likes", comments: "Comments", saved: "Saves", shares: "Shares", untitled: "Without text", best: "Best result",
+    calendarNote: "AutoPilot is on and posts its own videos. Turn it off in Settings.", entryNote: "AutoPilot made this post and will publish it. If you save changes here, it becomes yours and AutoPilot no longer looks after it.",
+  },
   fields: {
     name: "Name", description: "Description", descriptionHint: "What it offers and what makes it different", instagramUsername: "Instagram username", niche: "Niche or category", targetAudience: "Target audience",
     targetAudienceHint: "Who they are and what they need", languages: "Content languages", mainLanguage: "Main language", mainLanguageHint: "Chosen first when you create content", tone: "Tone of voice", personality: "Brand personality", personalityHint: "For example: a caring friend who knows a lot about skin",
@@ -159,6 +182,29 @@ const uz: Messages = {
       unavailable: "Instagram javob bermadi yoki videoni vaqtida qayta ishlay olmadi. Hech narsa joylanmadi.", rejected: "Instagram bu video yoki matnni qabul qilmadi.", other: "Videoni joylab bo'lmadi.", unknown: "Instagram natijani tasdiqlamadi, video allaqachon chiqqan bo'lishi mumkin. Sahifangizni tekshiring.", canceled: "Joylanishidan oldin bekor qildingiz.",
     },
   },
+  autopilot: {
+    title: "Avtopilot", intro: "Instagram kanalingizni o'zi yuritadi: mavzu tanlaydi, ssenariy yozadi, video va ovoz yaratadi, tayyor Reels'ni kalendar bo'yicha joylaydi.",
+    notReady: "Avtopilot bu serverda hali tayyor emas.", on: "Yoqilgan", off: "O'chirilgan", open: "Reja va statistika", setUp: "Avtopilot sozlamalari", turnOn: "Avtopilotni yoqish", turnOff: "Avtopilotni o'chirish", save: "O'zgarishlarni saqlash",
+    offHint: "O'chirilsa, yangi ish va joylash darhol to'xtaydi. Buyurtma berib bo'lingan kliplar oxiriga yetkaziladi.", ownerOnly: "Avtopilotni faqat ish maydoni egasi o'zgartira oladi.",
+    consent: "Avtopilot videolarni mening tekshiruvimsiz yaratishiga va @{name} sahifasiga ochiq joylashiga ruxsat beraman. Har bir video kredit yoki pullik AI xizmatlarini sarflaydi.", consentNeeded: "Avtopilotni yoqish uchun pastdagi ruxsatni tasdiqlang.", noAccount: "Avval pastda Instagram sahifasini ulang.",
+    brand: "Videolar kim uchun", ownContent: "O'z kanalim (kreator profili)", direction: "Kanal nima haqida", directionHint: "Qaysi mavzular bo'lsin yoki bo'lmasin, nimani taklif qilasiz. Profil yoki brend ma'lumoti ham hisobga olinadi.", directionError: "1000 belgigacha yozing.",
+    language: "Videolar tili", style: "Tasvir uslubi", voice: "Diktor", days: "Joylash kunlari", daysError: "Kamida bitta kunni tanlang.", time: "Joylash vaqti", timeError: "Vaqtni tanlang.", zoneNote: "Vaqt mintaqasi: {zone}. Uni kalendarda o'zgartirasiz.",
+    aiNote: "Postlarda AI ishlatilgani belgilanadi. Videolar ortidagi hikoyalar joylangandan 14 kun keyin o'chiriladi, videolar kutubxonada qoladi.",
+    blockers: {
+      server: "Avtopilot bu serverda hali to'liq sozlanmagan: matn, video, ovoz, Reels yig'ish va Instagram'ga joylash — hammasi ishlashi kerak.", instagram: "Sozlamalarda Instagram sahifasini ulang.", account: "Instagram sahifasi almashgan. Yangisiga ruxsat berish uchun avtopilotni qayta yoqing.",
+      owner: "Avtopilotni yoqqan odam endi ish maydoni egasi emas. Uni egasi qayta yoqishi kerak.", brand: "Brend arxivlangan. Boshqasini tanlang.", direction: "Kanal nima haqida ekanini yozing yoki profil yoxud brendning sohasini to'ldiring.",
+    },
+    waiting: "Avtopilot yoqilgan, lekin hozir ishlay olmayapti:", plan: "Reja", planEmpty: "Hali video rejalashtirilmagan. Avtopilot yoqilgach, mavzular taxminan 10 daqiqada shu yerda chiqadi.", planEmptyOff: "Videolarni rejalashtirish uchun Sozlamalarda avtopilotni yoqing.",
+    why: "Nega shu mavzu", story: "Hikoyani ochish", entry: "Kalendarda ochish", skip: "O'tkazib yuborish", skipConfirm: "Bu video o'tkazib yuborilsinmi? Sarflab bo'lingan mablag' qaytarilmaydi.", skipLate: "Bu video tayyor bo'lgan yoki allaqachon o'tkazib yuborilgan. Sahifani yangilang.",
+    status: { planned: "Mavzu tanlandi", making: "Yaratilmoqda", scheduled: "Joylashga tayyor", yours: "Siz o'zgartirgansiz", failed: "Yaratib bo'lmadi" },
+    problems: {
+      credits: "Kredit kutilmoqda.", budget: "Kutilmoqda: AI xarajat chegarasiga yetildi.", daily_limit: "Kutilmoqda: bugungi AI chegarasiga yetildi.", busy: "Kutilmoqda: xizmat band.", server: "Kutilmoqda: xizmatlardan biri sozlanmagan.", provider: "AI xizmati javob bermadi. Qayta urinib ko'riladi.", storage: "Kutilmoqda: xotira to'lgan. Keraksiz video yoki hikoyalarni o'chiring.", other: "Xatolik yuz berdi. Qayta urinib ko'riladi.",
+      script: "Ssenariy yozib bo'lmadi.", clip: "Klip yaratib bo'lmadi.", voice: "Ovoz yaratib bo'lmadi.", reel: "Reels'ni yig'ib bo'lmadi.", deleted: "Hikoya yoki video o'chirilgan.", timed_out: "O'z vaqtida tayyorlab bo'lmadi.", no_time: "Bo'sh joylash vaqti topilmadi.", stopped: "Ketma-ket uchta video yaratilmagani uchun avtopilot o'zi to'xtadi. Qayta yoqishdan oldin pastdagi sabablarni ko'ring.",
+    },
+    stats: "Instagram natijalari", statsHint: "Avtopilot mavzu tanlashda shu raqamlarni solishtiradi. Ular ikki kungacha kechikishi mumkin.", statsEmpty: "Hali raqamlar yo'q. Avtopilot yoqilganda ular kuniga bir marta o'qiladi.", statsLimited: "Faqat layk va izohlar ko'rinadi. Ko'rishlar va qamrov uchun Instagram'dan qo'shimcha ruxsat kerak.",
+    post: "Post nomi", date: "Joylangan sana", views: "Ko'rishlar", reach: "Qamrov", likes: "Layklar", comments: "Izohlar", saved: "Saqlashlar", shares: "Ulashishlar", untitled: "Matnsiz", best: "Eng yaxshi natija",
+    calendarNote: "Avtopilot yoqilgan va o'z videolarini joylaydi. Uni Sozlamalarda o'chirasiz.", entryNote: "Bu postni avtopilot tayyorlagan va o'zi joylaydi. Shu yerda o'zgartirib saqlasangiz, post sizniki bo'ladi va avtopilot unga boshqa aralashmaydi.",
+  },
   fields: {
     name: "Nomi", description: "Tavsif", descriptionHint: "Nima taklif qiladi va nimasi bilan ajralib turadi", instagramUsername: "Instagram foydalanuvchi nomi", niche: "Soha yoki toifa", targetAudience: "Maqsadli auditoriya",
     targetAudienceHint: "Ular kim va nimaga muhtoj", languages: "Kontent tillari", mainLanguage: "Asosiy til", mainLanguageHint: "Kontent yaratishda birinchi bo'lib tanlanadi", tone: "Muloqot ohangi", personality: "Brend xarakteri", personalityHint: "Masalan: teri parvarishini yaxshi biladigan g'amxo'r do'st",
@@ -230,6 +276,29 @@ const ru: Messages = {
       automation: "В тот момент автопубликация была выключена.", missed: "Сервер не смог опубликовать вовремя, и момент прошёл. Выберите новое время.", archived: "Бренд отправили в архив до наступления времени.", repeat: "Это же видео с тем же текстом уже опубликовано.",
       unavailable: "Instagram не ответил или не успел обработать видео. Ничего не опубликовано.", rejected: "Instagram не принял это видео или текст.", other: "Видео не удалось опубликовать.", unknown: "Instagram не подтвердил результат, видео может быть уже опубликовано. Проверьте профиль.", canceled: "Вы отменили до публикации.",
     },
+  },
+  autopilot: {
+    title: "Автопилот", intro: "Сам ведёт ваш канал в Instagram: выбирает темы, пишет сценарии, создаёт видео и озвучку и публикует готовые Reels по календарю.",
+    notReady: "Автопилот на этом сервере ещё не готов.", on: "Включён", off: "Выключен", open: "План и статистика", setUp: "Настройки автопилота", turnOn: "Включить автопилот", turnOff: "Выключить автопилот", save: "Сохранить изменения",
+    offHint: "После выключения новая работа и публикации сразу прекращаются. Уже заказанные клипы будут доделаны.", ownerOnly: "Менять автопилот может только владелец рабочего пространства.",
+    consent: "Разрешаю автопилоту создавать видео и публиковать их в открытом доступе в @{name} без моей проверки. Каждое видео расходует кредиты или платные услуги ИИ.", consentNeeded: "Чтобы включить автопилот, подтвердите разрешение ниже.", noAccount: "Сначала подключите аккаунт Instagram ниже.",
+    brand: "Для кого видео", ownContent: "Мой канал (профиль автора)", direction: "О чём канал", directionHint: "Какие темы брать или избегать, что предлагать. Данные профиля или бренда тоже учитываются.", directionError: "Не более 1000 символов.",
+    language: "Язык видео", style: "Визуальный стиль", voice: "Диктор", days: "Дни публикаций", daysError: "Выберите хотя бы один день.", time: "Время публикации", timeError: "Выберите время.", zoneNote: "Часовой пояс: {zone}. Он меняется в календаре.",
+    aiNote: "Публикации помечаются как созданные с помощью ИИ. Истории, из которых сделаны видео, удаляются через 14 дней после публикации; видео остаются в библиотеке.",
+    blockers: {
+      server: "Автопилот на этом сервере настроен не полностью: должны работать текст, видео, озвучка, сборка Reels и публикация в Instagram.", instagram: "Подключите аккаунт Instagram в настройках.", account: "Аккаунт Instagram сменился. Включите автопилот снова, чтобы разрешить новый.",
+      owner: "Тот, кто включил автопилот, больше не владелец. Владелец должен включить его снова.", brand: "Бренд в архиве. Выберите другой.", direction: "Напишите, о чём канал, или заполните нишу в профиле или бренде.",
+    },
+    waiting: "Автопилот включён, но сейчас не может работать:", plan: "План", planEmpty: "Видео пока не запланированы. Темы появятся здесь примерно через 10 минут после включения.", planEmptyOff: "Чтобы планировать видео, включите автопилот в настройках.",
+    why: "Почему эта тема", story: "Открыть историю", entry: "Открыть в календаре", skip: "Пропустить", skipConfirm: "Пропустить это видео? Уже потраченное не возвращается.", skipLate: "Это видео уже готово или пропущено. Обновите страницу.",
+    status: { planned: "Тема выбрана", making: "Создаётся", scheduled: "Готово к публикации", yours: "Изменено вами", failed: "Создать не удалось" },
+    problems: {
+      credits: "Ждёт кредитов.", budget: "Ждёт: достигнут лимит расходов на ИИ.", daily_limit: "Ждёт: достигнут дневной лимит ИИ.", busy: "Ждёт: сервис занят.", server: "Ждёт: один из сервисов не настроен.", provider: "Сервис ИИ не ответил. Попытка повторится.", storage: "Ждёт: хранилище заполнено. Удалите ненужные видео или истории.", other: "Произошла ошибка. Попытка повторится.",
+      script: "Не удалось написать сценарий.", clip: "Не удалось создать клип.", voice: "Не удалось создать озвучку.", reel: "Не удалось собрать Reels.", deleted: "История или видео удалены.", timed_out: "Не удалось закончить вовремя.", no_time: "Не нашлось свободного времени публикации.", stopped: "Автопилот остановился сам: три видео подряд не удалось создать. Посмотрите причины ниже, прежде чем включать его снова.",
+    },
+    stats: "Результаты в Instagram", statsHint: "Автопилот сравнивает эти числа, когда выбирает темы. Они могут опаздывать до двух дней.", statsEmpty: "Чисел пока нет. Они читаются раз в день, пока автопилот включён.", statsLimited: "Доступны только лайки и комментарии. Для просмотров и охвата нужно дополнительное разрешение Instagram.",
+    post: "Название поста", date: "Дата публикации", views: "Просмотры", reach: "Охват", likes: "Лайки", comments: "Комментарии", saved: "Сохранения", shares: "Репосты", untitled: "Без текста", best: "Лучший результат",
+    calendarNote: "Автопилот включён и публикует свои видео. Выключить его можно в настройках.", entryNote: "Этот пост подготовил автопилот и сам его опубликует. Если сохранить здесь изменения, пост станет вашим и автопилот больше не будет им заниматься.",
   },
   fields: {
     name: "Название", description: "Описание", descriptionHint: "Что предлагает и чем отличается", instagramUsername: "Имя пользователя в Instagram", niche: "Ниша или категория", targetAudience: "Целевая аудитория",

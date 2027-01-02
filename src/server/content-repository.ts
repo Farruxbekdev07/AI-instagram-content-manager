@@ -185,6 +185,22 @@ export class DrizzleContentRepository implements WorkspaceContentRepository {
     });
   }
 
+  /** Changes only the text, starting from what is stored at this moment, so a save made meanwhile is kept. */
+  async editDraftText(workspaceId: string, draftId: string, edit: (text: string) => string, changeDescription: string) {
+    return this.db.transaction(async (tx) => {
+      const own = and(eq(contentDrafts.workspaceId, workspaceId), eq(contentDrafts.id, draftId));
+      const [existing] = await tx.select().from(contentDrafts).where(own).for("update").limit(1);
+      if (!existing) return null;
+      const [current] = await tx
+        .select({ revision: max(draftRevisions.revisionNumber) })
+        .from(draftRevisions)
+        .where(and(eq(draftRevisions.workspaceId, workspaceId), eq(draftRevisions.draftId, draftId)));
+      const [draft] = await tx.update(contentDrafts).set({ body: { text: edit(existing.body.text) }, updatedAt: new Date() }).where(own).returning();
+      await tx.insert(draftRevisions).values({ workspaceId, draftId, revisionNumber: (current.revision ?? 0) + 1, title: draft.title, draftType: draft.draftType, body: draft.body, changeDescription });
+      return draft;
+    });
+  }
+
   async duplicateDraft(workspaceId: string, draftId: string) {
     return this.db.transaction(async (tx) => {
       const [original] = await tx

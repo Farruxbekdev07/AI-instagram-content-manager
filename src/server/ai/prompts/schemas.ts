@@ -52,6 +52,14 @@ export const contentSchema = z.object({
   hashtags: hashtagsSchema,
 });
 
+/** One section of a draft, as the text that goes into it. Unlike in a whole draft, hashtags may not be empty: they are all that was asked for. */
+export const contentSectionSchemas = {
+  hook: contentSchema.pick({ hook: true }).transform(({ hook }) => hook),
+  body: contentSchema.pick({ body: true }).transform(({ body }) => body),
+  callToAction: contentSchema.pick({ callToAction: true }).transform(({ callToAction }) => callToAction),
+  hashtags: contentSchema.pick({ hashtags: true }).refine(({ hashtags }) => hashtags.length > 0, "No usable hashtag.").transform(({ hashtags }) => hashtags.join(" ")),
+};
+
 export const MAX_CHARACTERS = 6;
 export const MAX_SCENES = 12;
 

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ContentDraft, ContentIdea } from "@/server/db/schema";
 import { usePreservedActionForm } from "@/features/forms/preserved-action-form";
 import { saveDraftAction } from "./actions";
+import { SectionRegenerator } from "./section-regenerator";
 
 const fieldClass = "mt-1 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-brand";
 
@@ -13,9 +14,22 @@ export function DraftForm({ draft, ideas, defaultText, initialType, generationRu
   const { state, pending, formProps } = usePreservedActionForm(saveDraftAction);
   useEffect(() => { if (state.redirectTo) router.replace(state.redirectTo); }, [router, state.redirectTo]);
 
-  return (
+  const form = useRef<HTMLFormElement>(null);
+  const [regenerating, setRegenerating] = useState(false);
+  // Browsers send line breaks as CRLF and show them as LF.
+  const lines = (value: unknown) => String(value ?? "").replace(/\r\n/g, "\n");
+  function hasUnsavedChanges() {
+    if (!draft || !form.current) return false;
+    const values = new FormData(form.current);
+    const saved = { title: draft.title, draftType: draft.draftType, status: draft.status, sourceIdeaId: draft.sourceIdeaId, text: draft.body.text };
+    return Object.entries(saved).some(([name, value]) => lines(values.get(name)) !== lines(value));
+  }
+
+  const editor = (
     // Remount only when the stored draft changes, so fields pick up the saved or restored values.
-    <form key={draft ? String(draft.updatedAt) : "new"} {...formProps} className="space-y-5 rounded-2xl border border-line bg-white p-6 shadow-panel">
+    <form ref={form} key={draft ? new Date(draft.updatedAt).getTime() : "new"} {...formProps} className="rounded-2xl border border-line bg-white p-6 shadow-panel">
+      {/* Locked while a section is written, because the new version replaces what is typed here. */}
+      <fieldset disabled={regenerating} className="min-w-0 space-y-5 disabled:opacity-60">
       <input type="hidden" name="id" value={draft?.id ?? ""} />
       <input type="hidden" name="generationRunId" value={draft?.generationRunId ?? generationRunId ?? ""} />
       <label className="block text-sm font-medium">Title<input className={fieldClass} name="title" required maxLength={160} defaultValue={draft?.title ?? ""} placeholder="Draft title" /></label>
@@ -29,6 +43,8 @@ export function DraftForm({ draft, ideas, defaultText, initialType, generationRu
       <label className="block text-sm font-medium">Content<textarea className={`${fieldClass} min-h-72 resize-y`} name="text" maxLength={20000} defaultValue={draft?.body.text ?? defaultText ?? ""} placeholder="Write your content draft…" /></label>
       {state.fieldErrors?.text?.[0] && <p className="text-xs text-red-600">{state.fieldErrors.text[0]}</p>}
       <button disabled={pending} className="rounded-xl bg-ink px-4 py-3 text-sm font-medium text-white disabled:opacity-60">{pending ? "Saving…" : "Save draft"}</button>
+      </fieldset>
     </form>
   );
+  return draft ? <div className="min-w-0 space-y-6">{editor}<SectionRegenerator draft={draft} disabled={pending} hasUnsavedChanges={hasUnsavedChanges} onPendingChange={setRegenerating} /></div> : editor;
 }

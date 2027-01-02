@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
+import { composeDraft, type DraftSections, type SectionId } from "@/features/drafts/sections";
 import { and, count, eq, gte, ne, sql } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
 import { generationRuns } from "@/server/db/schema";
@@ -31,6 +32,9 @@ type PromptProfile = { niche: string; subNiches?: string[]; targetAudience: { de
 function promptProfile({ niche, subNiches, targetAudience, goals, tone, preferredFormats, constraints }: PromptProfile) {
   return { niche, subNiches, targetAudience, goals, tone, preferredFormats, constraints };
 }
+
+type SourceIdea = { title: string; description: string; hook: string; angle: string; outline: string[]; callToAction: string };
+const promptIdea = (idea?: SourceIdea | null) => (idea ? { title: idea.title, description: idea.description, hook: idea.hook, angle: idea.angle, outline: idea.outline, callToAction: idea.callToAction } : null);
 
 export class AiQuotaError extends Error {
   constructor() { super("The workspace reached its daily AI generation limit."); }
@@ -128,6 +132,8 @@ async function runGeneration<T, O>(input: {
   maxOutputTokens: number;
   /** What is kept with the run, taken from the validated answer. */
   toOutput: (data: T) => O;
+  /** Puts the result where it belongs. If that fails, so does the generation, and the customer is not charged. */
+  deliver?: (output: O) => Promise<void>;
 }) {
   const startedAt = Date.now();
   let plan: RoutePlan;
@@ -145,6 +151,7 @@ async function runGeneration<T, O>(input: {
     const result = await generateJson({ system: input.prompt.system, prompt: input.userPrompt, schema: input.prompt.schema, correlationId: input.correlationId, plan, meter: usage.meter, maxOutputTokens: input.maxOutputTokens, onRouting: (record) => { routing = record; } });
     const output = input.toOutput(result.data);
     const quality = await evaluateOutput(EVALUATORS, output, { taskType: input.taskType, language: input.language });
+    await input.deliver?.(output);
     await finishRun(run, { status: "succeeded", usage: usage.summary(), latencyMs: result.latencyMs, provider: result.provider, model: result.model, modelVersion: result.modelVersion, routing, quality, output });
     return { output, runId };
   } catch (error) {
@@ -185,21 +192,44 @@ export async function generateContent(input: {
   language: Language;
   correlationId: string;
   requestKey: string;
-  sourceIdea?: { title: string; description: string; hook: string; angle: string; outline: string[]; callToAction: string };
+  sourceIdea?: SourceIdea;
 }) {
-  const idea = input.sourceIdea;
-  const sourceIdea = idea ? { title: idea.title, description: idea.description, hook: idea.hook, angle: idea.angle, outline: idea.outline, callToAction: idea.callToAction } : null;
   const prompt = PROMPTS.content;
   const { output, runId } = await runGeneration({
     ...input,
     taskType: `content_${input.format}`,
     prompt,
-    userPrompt: prompt.build({ format: input.format, language: input.language, context: { profile: promptProfile(input.profile), topic: input.topic, sourceIdea } }),
+    userPrompt: prompt.build({ format: input.format, language: input.language, context: { profile: promptProfile(input.profile), topic: input.topic, sourceIdea: promptIdea(input.sourceIdea) } }),
     maxOutputTokens: prompt.maxOutputTokens(),
     toOutput: (data) => data,
   });
-  const text = [`HOOK\n${output.hook}`, output.body, `CALL TO ACTION\n${output.callToAction}`, output.hashtags.length ? `HASHTAGS\n${output.hashtags.join(" ")}` : ""].filter(Boolean).join("\n\n");
-  return { text, runId };
+  return { text: composeDraft({ ...output, hashtags: output.hashtags.join(" ") }), runId };
+}
+
+/** Writes one section of an existing draft again, with the others as context. */
+export async function generateContentSection(input: {
+  workspaceId: string;
+  profile: PromptProfile;
+  format: ContentFormat;
+  title: string;
+  sections: DraftSections;
+  section: SectionId;
+  language: Language;
+  correlationId: string;
+  requestKey: string;
+  sourceIdea?: SourceIdea | null;
+  deliver: (content: string) => Promise<void>;
+}) {
+  const prompt = PROMPTS.contentSection;
+  const { [input.section]: currentVersion, ...otherSections } = input.sections;
+  return runGeneration({
+    ...input,
+    taskType: "content_section",
+    prompt: { ...prompt, schema: prompt.schemas[input.section] },
+    userPrompt: prompt.build({ section: input.section, format: input.format, language: input.language, context: { profile: promptProfile(input.profile), title: input.title, sourceIdea: promptIdea(input.sourceIdea), otherSections, currentVersion } }),
+    maxOutputTokens: prompt.maxOutputTokens(),
+    toOutput: (content) => content,
+  });
 }
 
 export async function generateStorySeries(input: {

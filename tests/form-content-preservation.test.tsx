@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const actions = vi.hoisted(() => ({
   saveDraftAction: vi.fn(),
   generateContentAction: vi.fn(),
+  regenerateDraftSectionAction: vi.fn(),
   saveIdeaAction: vi.fn(),
   generateIdeasAction: vi.fn(),
   saveGeneratedIdeaAction: vi.fn(),

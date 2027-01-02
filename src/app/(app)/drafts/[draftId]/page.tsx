@@ -8,6 +8,9 @@ import { DrizzleContentRepository } from "@/server/content-repository";
 import { getDb } from "@/server/db/client";
 import { resolveWorkspaceContext } from "@/server/workspace-context";
 
+// Regenerating a section runs under this route; see server/ai/generation-limits.ts.
+export const maxDuration = 120;
+
 export default async function DraftDetailPage({ params, searchParams }: { params: Promise<{ draftId: string }>; searchParams?: Promise<{ notice?: string }> }) {
   const [{ draftId }, { workspace }] = await Promise.all([params, resolveWorkspaceContext()]);
   // A malformed ID would otherwise reach PostgreSQL and fail as a server error.

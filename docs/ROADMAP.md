@@ -74,4 +74,4 @@ The sections below are the engineering checklists behind these milestones.
 - [x] Creator profile, ideas, drafts, immutable revisions
 - [x] Gemini idea and content generation with workspace quota and history
 - [x] Secure video upload and library
-- [ ] Regenerate a single section of a draft
+- [x] Regenerate a single section of a draft (mocked Gemini only)

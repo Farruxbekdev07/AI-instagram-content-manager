@@ -11,6 +11,7 @@ export const TASK_CAPABILITIES = {
   content_carousel: "structured-text",
   content_reel_script: "structured-text",
   content_story: "structured-text",
+  content_section: "structured-text",
   story_series: "structured-text",
   story_episode: "structured-text",
   image_generation: "image-generation",
